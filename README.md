@@ -1,6 +1,6 @@
 # Ryuz WAN Simulator
 
-[![Versión pública](https://img.shields.io/badge/versi%C3%B3n-v3.0.0--beta.1-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v3.0.0-beta.1)
+[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v3.0.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v3.0.0-stable)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -8,9 +8,9 @@
 
 Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin etiqueta, DHCP, `tc/netem`, HTTPS, Telegram y panel web.
 
-**Versión pública para evaluación:** [`v3.0.0-beta.1`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.0-beta.1)
+**Versión estable recomendada:** [`v3.0.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.0-stable)
 
-**Versión estable recomendada:** [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable)
+**Versión estable V2:** [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable)
 
 **Versión estable anterior:** [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
@@ -18,8 +18,8 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
-| Evaluación pública de las funciones nuevas | `v3.0.0-beta.1` | `sudo ./install-v2.sh install` |
-| Producción con FastAPI, ReactUI y rollback | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
+| Producción con FastAPI, ReactUI y rollback | `v3.0.0-stable` | `sudo ./install-v2.sh install` |
+| Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
 
 V2 y V3 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada versión en un directorio o máquina diferente.
@@ -52,16 +52,16 @@ El instalador acepta arquitecturas `x86_64` y `aarch64`; la matriz automática p
 
 Se requiere Linux con `systemd`, acceso a Internet y un usuario con permisos `sudo`.
 
-## Instalar V3.0.0 Beta 1 Pública
+## Instalar V3.0.0 Stable
 
-V3 es pública para evaluación, pero todavía no reemplaza a V2 estable. Conserva acceso por consola durante las pruebas de red.
+V3 es la versión estable recomendada. Conserva acceso por consola durante el primer despliegue de red.
 
 ### Ubuntu Server, Ubuntu Workstation o Debian
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y git sudo
-git clone --branch v3.0.0-beta.1 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
+git clone --branch v3.0.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
 cd WAN_SIM-v3
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -72,7 +72,7 @@ sudo ./install-v2.sh install
 ```bash
 sudo dnf makecache -y
 sudo dnf install -y git sudo
-git clone --branch v3.0.0-beta.1 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
+git clone --branch v3.0.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
 cd WAN_SIM-v3
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -82,7 +82,7 @@ Actualizar desde V2 estable:
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v3.0.0-beta.1
+sudo wansim upgrade v3.0.0-stable
 sudo wansim doctor
 ```
 
@@ -246,7 +246,7 @@ sudo sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env
 
 En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `admin`, cierra sesión y vuelve a ingresar con usuario y contraseña. Después podrás crear roles `viewer`, `operator` y `admin`.
 
-## Novedades De V3.0.0 Beta 1
+## Novedades De V3.0.0 Stable
 
 - Eliminar usuarios con protección de la sesión actual y del último administrador.
 - Consultar la topología activa y reutilizar configuraciones guardadas como borradores editables.
