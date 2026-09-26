@@ -9,10 +9,10 @@ from fastapi.responses import JSONResponse
 
 from . import __version__
 from .auth import AuthService
-from .models import (ConfigurationCreate, ConfigurationRecord, DeploymentRecord, DeploymentRequest, InterfaceActionRequest, NetemRequest,
+from .models import (AppearanceSettings, ConfigurationCreate, ConfigurationRecord, ConfigurationVisibilityRequest, DeploymentRecord, DeploymentRequest, InterfaceActionRequest, NetemRequest,
                      LoginRequest, PasswordChange, RecoveryRequest, ServiceRestartRequest, TelegramBotCreate,
                      TelegramBotCreated, TelegramBotRecord, TelegramBotUpdate, TelegramDeliveryRequest,
-                     TelegramWebhookSyncRequest, UpdateApplyRequest, UserCreate, UserRole, UserUpdate)
+                     TelegramWebhookSyncRequest, TlsInstallRequest, UpdateApplyRequest, UserCreate, UserRole, UserUpdate)
 from .agent_client import network_agent_from_environment
 from .network import NetworkAgent
 from .operations import OperationsService
@@ -208,6 +208,31 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "system.update", payload.version, {"unit": result.get("unit")})
         return result
 
+    @app.get("/api/v2/system/tls")
+    def tls_status(request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        return operations.tls_status()
+
+    @app.post("/api/v2/system/tls", status_code=status.HTTP_202_ACCEPTED)
+    def install_tls(payload: TlsInstallRequest, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        result = operations.install_tls(payload.model_dump())
+        if not result.get("ok"):
+            raise HTTPException(status_code=409, detail=result.get("error", "No se pudo instalar el certificado."))
+        audit(request, "system.tls_install", payload.mode, {"restart_scheduled": result.get("restart_scheduled", False)})
+        return result
+
+    @app.get("/api/v2/preferences/appearance", response_model=AppearanceSettings)
+    def appearance() -> AppearanceSettings:
+        return AppearanceSettings.model_validate(repository.get_setting("appearance") or {})
+
+    @app.put("/api/v2/preferences/appearance", response_model=AppearanceSettings)
+    def update_appearance(payload: AppearanceSettings, request: Request) -> AppearanceSettings:
+        require_role(request, UserRole.ADMIN)
+        repository.set_setting("appearance", payload.model_dump())
+        audit(request, "appearance.update", payload.icon, {"primary": payload.primary, "secondary": payload.secondary, "header": payload.header})
+        return payload
+
     @app.get("/api/v2/operations/doctor")
     def doctor(request: Request) -> dict:
         require_role(request, UserRole.VIEWER)
@@ -224,6 +249,33 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     def list_configurations(request: Request) -> list[ConfigurationRecord]:
         require_role(request, UserRole.VIEWER)
         return repository.list_configurations()
+
+    @app.patch("/api/v2/configurations/{configuration_id}/visibility", response_model=ConfigurationRecord)
+    def configuration_visibility(configuration_id: str, payload: ConfigurationVisibilityRequest, request: Request) -> ConfigurationRecord:
+        require_role(request, UserRole.OPERATOR)
+        current = repository.get_configuration(configuration_id)
+        if not current:
+            raise HTTPException(status_code=404, detail="Configuración no encontrada.")
+        if current.state == "ACTIVE" and payload.hidden:
+            raise HTTPException(status_code=409, detail="La configuración activa no puede ocultarse.")
+        updated = repository.set_configuration_hidden(configuration_id, payload.hidden)
+        audit(request, "configuration.hide" if payload.hidden else "configuration.show", configuration_id, {"name": current.name})
+        return updated  # type: ignore[return-value]
+
+    @app.delete("/api/v2/configurations/{configuration_id}")
+    def delete_configuration(configuration_id: str, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        current = repository.get_configuration(configuration_id)
+        if not current:
+            raise HTTPException(status_code=404, detail="Configuración no encontrada.")
+        if current.state == "ACTIVE":
+            raise HTTPException(status_code=409, detail="La configuración activa no puede eliminarse.")
+        references = repository.configuration_references(configuration_id)
+        if references:
+            raise HTTPException(status_code=409, detail="Esta configuración tiene despliegues o snapshots asociados; puedes ocultarla, pero no eliminarla.")
+        repository.delete_configuration(configuration_id)
+        audit(request, "configuration.delete", configuration_id, {"name": current.name})
+        return {"ok": True}
 
     @app.get("/api/v2/configurations/{configuration_id}", response_model=ConfigurationRecord)
     def get_configuration(configuration_id: str) -> ConfigurationRecord:

@@ -1,6 +1,6 @@
-import { useEffect, useState, type SetStateAction } from 'react'
+import { useEffect, useState, type CSSProperties, type SetStateAction } from 'react'
 import {
-  ArchiveRestore, Bot, GitBranch, KeyRound, LayoutDashboard, LogOut, Network, Play, RefreshCw,
+  ArchiveRestore, Bot, Gauge, GitBranch, KeyRound, LayoutDashboard, LockKeyhole, LogOut, Network, Palette, Play, RefreshCw,
   Router, Save, ShieldCheck, Stethoscope, UserCog, Workflow,
 } from 'lucide-react'
 import { api, configureApiKey, configureSessionToken } from './api'
@@ -12,11 +12,15 @@ import { AuditPanel } from './AuditPanel'
 import { CurrentConfiguration } from './CurrentConfiguration'
 import { OperationsPanel } from './OperationsPanel'
 import { SystemPanel } from './SystemPanel'
-import type { Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot, TelegramPermission } from './types'
+import { TlsPanel } from './TlsPanel'
+import { AppearancePanel } from './AppearancePanel'
+import type { AppearanceSettings, Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot, TelegramPermission } from './types'
 
 const emptyLink = (): L3Link => ({ wan: '', lan: '', lanMode: 'vlan', vlans: 1, startVlan: 100, baseOctet: 10, wanMode: 'dhcp', wanCidr: '', wanGateway: '' })
 const initialConfig = (): Config => ({ topology: 'nat', dhcpEnabled: true, l3: { segment: '10.254', links: [emptyLink()] }, bridge: { pairs: [{ input: '', output: '' }] } })
 const editableConfig = (value: Config): Config => ({ ...initialConfig(), ...structuredClone(value), l3: value.l3 ?? initialConfig().l3, bridge: value.bridge ?? initialConfig().bridge })
+const defaultAppearance: AppearanceSettings = { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', icon: 'router' }
+const brandIcons = { router: Router, network: Network, gauge: Gauge, workflow: Workflow }
 
 function configPayload(config: Config): ConfigPayload {
   const { l3, bridge, ...rest } = config
@@ -31,9 +35,9 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [apiKeyDraft, setApiKeyDraft] = useState('')
-  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system'>('configure')
+  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system' | 'tls' | 'appearance'>('configure')
   const [config, setConfig] = useState<Config>(initialConfig)
-  const [name, setName] = useState('Topología WAN_SIM 3.0')
+  const [name, setName] = useState('Topología RYUZ WAN SIM 4.0')
   const [configuration, setConfiguration] = useState<Configuration | null>(null)
   const [review, setReview] = useState<PlanReview | null>(null)
   const [overview, setOverview] = useState<Overview | null>(null)
@@ -48,6 +52,7 @@ function App() {
   const [confirmDeployment, setConfirmDeployment] = useState(false)
   const [confirmationText, setConfirmationText] = useState('')
   const [managementConfirmationText, setManagementConfirmationText] = useState('')
+  const [appearance, setAppearance] = useState<AppearanceSettings>(defaultAppearance)
 
   const interfaces = overview?.interfaces ?? []
   const authenticated = Boolean(apiKey || sessionToken)
@@ -55,10 +60,13 @@ function App() {
   const isAdmin = identity?.role === 'admin'
   const refresh = async () => {
     try {
-      const [nextOverview, nextDeployments, nextHealth, nextBots, nextConfigurations] = await Promise.all([api.overview(), api.deployments(), api.health(), api.bots(), api.configurations()])
-      setOverview(nextOverview); setDeployments(nextDeployments); setHealth(nextHealth); setBots(nextBots); setConfigurations(nextConfigurations)
+      const [nextOverview, nextDeployments, nextHealth, nextBots, nextConfigurations, nextAppearance] = await Promise.all([api.overview(), api.deployments(), api.health(), api.bots(), api.configurations(), api.appearance()])
+      setOverview(nextOverview); setDeployments(nextDeployments); setHealth(nextHealth); setBots(nextBots); setConfigurations(nextConfigurations); setAppearance(nextAppearance)
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo consultar el plano de control.') }
   }
+  useEffect(() => {
+    void api.appearance().then(setAppearance).catch(() => undefined)
+  }, [])
   useEffect(() => {
     if (authenticated) return
     void api.health().then(nextHealth => { setHealth(nextHealth); if (!nextHealth.users_configured) setAuthMethod('key') }).catch(() => undefined)
@@ -110,9 +118,18 @@ function App() {
     setConfiguration(null); setReview(null)
   }
   const changeName = (value: string) => { setName(value); setConfiguration(null); setReview(null) }
-  const resetConfig = () => { changeConfig(initialConfig()); setName('Topología WAN_SIM 3.0') }
+  const resetConfig = () => { changeConfig(initialConfig()); setName('Topología RYUZ WAN SIM 4.0') }
   const editConfiguration = (item: Configuration) => {
     setName(`${item.name} (modificada)`); setConfig(editableConfig(item.config)); setConfiguration(null); setReview(null); setTab('configure'); setNotice('Configuración cargada como borrador. Revísala antes de desplegar.')
+  }
+  const hideConfiguration = async (item: Configuration, hidden: boolean) => {
+    try { await api.setConfigurationHidden(item.id, hidden); setNotice(hidden ? `Configuración ${item.name} ocultada.` : `Configuración ${item.name} visible nuevamente.`); await refresh() }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo cambiar la visibilidad.') }
+  }
+  const deleteConfiguration = async (item: Configuration) => {
+    if (!window.confirm(`Eliminar permanentemente la configuración ${item.name}?`)) return
+    try { await api.deleteConfiguration(item.id); setNotice(`Configuración ${item.name} eliminada.`); await refresh() }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo eliminar la configuración.') }
   }
   const createPlan = async () => {
     const missing = config.topology === 'nat'
@@ -191,8 +208,10 @@ function App() {
     catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo sincronizar el webhook.') }
   }
 
-  return <main className="app-shell">
-    <header className="topbar"><div className="brand"><Router size={28} /><div><strong>WAN_SIM</strong><span>Control Plane 3.0</span></div></div><div className="topbar-actions">{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '3.0.0-beta.1'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
+  const BrandIcon = brandIcons[appearance.icon]
+  const themeStyle = { '--green': appearance.primary, '--cyan': appearance.secondary, '--brand-header': appearance.header } as CSSProperties
+  return <main className="app-shell" style={themeStyle}>
+    <header className="topbar"><div className="brand"><BrandIcon size={28} /><div><strong>RYUZ WAN SIM - Panel de Control</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions">{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '4.0.0-beta.2'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
     {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
     {authenticated && identity && <>
     <nav className="nav-tabs" aria-label="Navegación principal">
@@ -205,13 +224,16 @@ function App() {
       <button className={tab === 'audit' ? 'selected' : ''} onClick={() => setTab('audit')}><GitBranch size={17} />Cambios</button>
       <button className={tab === 'access' ? 'selected' : ''} onClick={() => setTab('access')}><UserCog size={17} />Acceso</button>
       {isAdmin && <button className={tab === 'system' ? 'selected' : ''} onClick={() => setTab('system')}><GitBranch size={17} />Sistema</button>}
+      {isAdmin && <button className={tab === 'tls' ? 'selected' : ''} onClick={() => setTab('tls')}><LockKeyhole size={17} />HTTPS</button>}
+      {isAdmin && <button className={tab === 'appearance' ? 'selected' : ''} onClick={() => setTab('appearance')}><Palette size={17} />Apariencia</button>}
     </nav>
     {notice && <div className="notice">{notice}</div>}
 
     {tab === 'configure' && <ConfigurationWizard
       name={name} config={config} interfaces={interfaces} configuration={configuration} review={review} busy={busy}
       canOperate={canOperate}
-      configurations={configurations} onLoadConfiguration={editConfiguration}
+      configurations={configurations} onLoadConfiguration={editConfiguration} onHideConfiguration={(item, hidden) => void hideConfiguration(item, hidden)}
+      onDeleteConfiguration={item => void deleteConfiguration(item)} canDeleteConfigurations={isAdmin}
       setName={changeName} setConfig={changeConfig} onReview={() => void createPlan()} onDeploy={requestDeployment} onReset={resetConfig}
     />}
 
@@ -227,8 +249,11 @@ function App() {
 
     {tab === 'audit' && <AuditPanel deployments={deployments} canOperate={canOperate} busy={busy} onRollback={id => void rollback(id)} onNotice={setNotice} />}
     {tab === 'system' && <SystemPanel isAdmin={isAdmin} onNotice={setNotice} />}
+    {tab === 'tls' && <TlsPanel onNotice={setNotice} />}
+    {tab === 'appearance' && <AppearancePanel value={appearance} onChange={setAppearance} onNotice={setNotice} />}
     {confirmDeployment && configuration && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deployment-confirm-title"><section className="modal-panel"><div className="panel-heading"><div><span className="eyebrow">Modo host</span><h2 id="deployment-confirm-title">Confirmar cambios reales</h2></div><ShieldCheck size={23} /></div><p>Se aplicarán las acciones revisadas al host.</p><code className="confirmation-code">APLICAR {configuration.id}</code><label>Confirmación del cambio<input autoFocus value={confirmationText} onChange={event => setConfirmationText(event.target.value)} /></label>{review?.management_confirmation_phrase && <div className="management-confirmation"><p>La selección incluye la ruta de administración. El sistema hará rollback si ReactUI no confirma conectividad después de aplicar.</p><code className="confirmation-code">{review.management_confirmation_phrase}</code><label>Confirmación de riesgo<input value={managementConfirmationText} onChange={event => setManagementConfirmationText(event.target.value)} /></label></div>}<div className="button-row"><button className="secondary-button" onClick={() => { setConfirmDeployment(false); setConfirmationText(''); setManagementConfirmationText('') }}>Cancelar</button><button className="primary-button" disabled={busy || confirmationText !== `APLICAR ${configuration.id}` || Boolean(review?.management_confirmation_phrase && managementConfirmationText !== review.management_confirmation_phrase)} onClick={() => void deploy(confirmationText, managementConfirmationText)}><Play size={17} />Aplicar cambios</button></div></section></div>}
     </>}
+    <footer className="powered-footer">Powered by 200BN · Emilio Abundis</footer>
   </main>
 }
 

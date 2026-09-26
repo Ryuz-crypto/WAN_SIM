@@ -169,6 +169,17 @@ def update(payload: dict) -> dict:
         return agent.schedule_update(str(payload.get("version", "")))
 
 
+@app.get("/v1/tls")
+def tls_status() -> dict:
+    return agent.tls_status()
+
+
+@app.post("/v1/tls")
+def install_tls(payload: dict) -> dict:
+    with exclusive_operation():
+        return agent.install_tls(payload)
+
+
 @app.get("/v1/backups")
 def backups() -> list[dict]:
     return agent.backup_catalog()

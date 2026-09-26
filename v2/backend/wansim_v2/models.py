@@ -166,7 +166,7 @@ class InterfaceActionRequest(BaseModel):
 
 
 class UpdateApplyRequest(BaseModel):
-    version: str = Field(pattern=r"^v[23]\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)$")
+    version: str = Field(pattern=r"^v[234]\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)$")
     confirmation: str = Field(min_length=8, max_length=160)
 
 
@@ -259,9 +259,31 @@ class ConfigurationRecord(BaseModel):
     id: str
     name: str
     state: str
+    hidden: bool = False
     config: TopologyConfig
     created_at: str
     updated_at: str
+
+
+class ConfigurationVisibilityRequest(BaseModel):
+    hidden: bool
+
+
+class AppearanceSettings(BaseModel):
+    primary: str = Field(default="#01a982", pattern=r"^#[0-9a-fA-F]{6}$")
+    secondary: str = Field(default="#00c8ff", pattern=r"^#[0-9a-fA-F]{6}$")
+    header: str = Field(default="#073b4c", pattern=r"^#[0-9a-fA-F]{6}$")
+    icon: Literal["router", "network", "gauge", "workflow"] = "router"
+
+
+class TlsInstallRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    mode: Literal["pem", "pem-bundle", "pfx", "der"]
+    certificate_data: str = Field(alias="certificateData", min_length=4, max_length=4_000_000)
+    key_data: str = Field(default="", alias="keyData", max_length=4_000_000)
+    password: str = Field(default="", max_length=512)
+    confirmation: str = Field(min_length=8, max_length=80)
 
 
 class CommandAction(BaseModel):

@@ -125,6 +125,12 @@ class RemoteNetworkAgent:
     def schedule_update(self, version: str) -> dict:
         return self._request("POST", "/v1/update", {"version": version})  # type: ignore[return-value]
 
+    def tls_status(self) -> dict:
+        return self._request("GET", "/v1/tls")  # type: ignore[return-value]
+
+    def install_tls(self, payload: dict) -> dict:
+        return self._request("POST", "/v1/tls", payload)  # type: ignore[return-value]
+
     def backup_catalog(self) -> list[dict]:
         return self._request("GET", "/v1/backups")  # type: ignore[return-value]
 

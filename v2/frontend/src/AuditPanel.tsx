@@ -12,13 +12,16 @@ function humanEvent(event: AuditEvent) {
     'user.create': `Creó el usuario ${String(detail.username ?? event.target)}`, 'user.update': 'Modificó permisos o estado de un usuario',
     'user.delete': `Eliminó el usuario ${String(detail.username ?? event.target)}`, 'user.password_rotate': 'Cambió su contraseña',
     'netem.apply': `Actualizó la degradación de ${event.target}: ${Number(detail.delay_ms ?? 0)} ms de latencia, ${Number(detail.jitter_ms ?? 0)} ms de jitter y ${Number(detail.loss_percent ?? 0)}% de pérdida`,
-    'configuration.create': `Guardó la configuración ${String(detail.name ?? event.target)}`, 'deployment.apply': 'Aplicó una configuración de red',
+    'configuration.create': `Guardó la configuración ${String(detail.name ?? event.target)}`, 'configuration.hide': `Ocultó la configuración ${String(detail.name ?? event.target)}`,
+    'configuration.show': `Volvió a mostrar la configuración ${String(detail.name ?? event.target)}`, 'configuration.delete': `Eliminó la configuración ${String(detail.name ?? event.target)}`,
+    'deployment.apply': 'Aplicó una configuración de red',
     'deployment.rollback': 'Revirtió un despliegue', 'deployment.confirm': 'Confirmó la conectividad administrativa',
     'recovery.restore': 'Restauró un snapshot de red', 'recovery.last_known_good': 'Recuperó la última configuración funcional',
     'recovery.backup_restore': 'Programó la restauración de un respaldo completo',
     'service.restart': `Reinició ${event.target}`, 'interface.up': `Activó la interfaz ${event.target}`,
     'interface.down': `Desactivó la interfaz ${event.target}`, 'interface.restart': `Reinició la interfaz ${event.target}`,
-    'system.update': `Programó la actualización a ${event.target}`,
+    'system.update': `Programó la actualización a ${event.target}`, 'system.tls_install': `Instaló un certificado HTTPS en formato ${event.target}`,
+    'appearance.update': 'Actualizó la apariencia del panel',
   }
   return messages[event.action] ?? event.action.replaceAll('.', ' ')
 }

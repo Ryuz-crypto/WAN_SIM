@@ -74,8 +74,14 @@ class ConfigRepository:
                   id TEXT PRIMARY KEY, actor TEXT NOT NULL, role TEXT NOT NULL, action TEXT NOT NULL,
                   target TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS settings (
+                  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
                 """
             )
+            configuration_columns = {row["name"] for row in connection.execute("PRAGMA table_info(configurations)")}
+            if "hidden" not in configuration_columns:
+                connection.execute("ALTER TABLE configurations ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(telegram_bots)")}
             if "webhook_url" not in columns:
                 connection.execute("ALTER TABLE telegram_bots ADD COLUMN webhook_url TEXT")
@@ -101,7 +107,7 @@ class ConfigRepository:
         payload = json.dumps(config.model_dump(mode="json", by_alias=True), sort_keys=True)
         with self.connection() as connection:
             connection.execute(
-                "INSERT INTO configurations VALUES (?, ?, 'DRAFT', ?, ?, ?)",
+                "INSERT INTO configurations (id, name, state, payload, created_at, updated_at, hidden) VALUES (?, ?, 'DRAFT', ?, ?, ?, 0)",
                 (config_id, name, payload, timestamp, timestamp),
             )
         return ConfigurationRecord(id=config_id, name=name, state="DRAFT", config=config, created_at=timestamp, updated_at=timestamp)
@@ -124,9 +130,29 @@ class ConfigRepository:
             ).fetchall()
         return [self._to_configuration(row) for row in rows]
 
+    def set_configuration_hidden(self, config_id: str, hidden: bool) -> ConfigurationRecord | None:
+        with self.connection() as connection:
+            connection.execute(
+                "UPDATE configurations SET hidden=?, updated_at=? WHERE id=? AND state != 'ACTIVE'",
+                (int(hidden), now(), config_id),
+            )
+        return self.get_configuration(config_id)
+
+    def configuration_references(self, config_id: str) -> int:
+        with self.connection() as connection:
+            deployments = connection.execute("SELECT COUNT(*) FROM deployments WHERE configuration_id=?", (config_id,)).fetchone()[0]
+            snapshots = connection.execute("SELECT COUNT(*) FROM snapshots WHERE configuration_id=?", (config_id,)).fetchone()[0]
+        return int(deployments) + int(snapshots)
+
+    def delete_configuration(self, config_id: str) -> bool:
+        with self.connection() as connection:
+            result = connection.execute("DELETE FROM configurations WHERE id=? AND state != 'ACTIVE'", (config_id,))
+        return result.rowcount == 1
+
     def _to_configuration(self, row: sqlite3.Row) -> ConfigurationRecord:
         return ConfigurationRecord(
             id=row["id"], name=row["name"], state=row["state"],
+            hidden=bool(row["hidden"]) if "hidden" in row.keys() else False,
             config=TopologyConfig.model_validate_json(row["payload"]),
             created_at=row["created_at"], updated_at=row["updated_at"],
         )
@@ -334,6 +360,21 @@ class ConfigRepository:
             connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             result = connection.execute("DELETE FROM users WHERE id=?", (user_id,))
         return result.rowcount == 1
+
+    def get_setting(self, key: str) -> dict | None:
+        with self.connection() as connection:
+            row = connection.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_setting(self, key: str, value: dict) -> dict:
+        payload, timestamp = json.dumps(value, sort_keys=True), now()
+        with self.connection() as connection:
+            connection.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, payload, timestamp),
+            )
+        return value
 
     def create_session(self, user_id: str, hashed_token: str, expires_at: str) -> None:
         timestamp = now()

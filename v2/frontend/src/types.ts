@@ -11,7 +11,7 @@ export type Config = {
   bridge: { pairs: { input: string; output: string }[] }
 }
 export type ConfigPayload = Omit<Config, 'l3' | 'bridge'> & { l3?: Config['l3']; bridge?: Config['bridge'] }
-export type Configuration = { id: string; name: string; state: string; config: Config; created_at: string; updated_at: string }
+export type Configuration = { id: string; name: string; state: string; hidden?: boolean; config: Config; created_at: string; updated_at: string }
 export type Action = { id: string; phase: string; description: string; command: string[]; undo?: string[] }
 export type Deployment = { id: string; configuration_id: string; status: string; plan: Action[]; result: Record<string, unknown>; created_at: string; updated_at: string }
 export type NetemStatus = { active: boolean; delay_ms: number; jitter_ms: number; loss_percent: number; raw?: string }
@@ -63,4 +63,9 @@ export type AuditEvent = {
 export type ReleaseStatus = {
   ok: boolean; current: string; latest?: string; latest_stable?: string; update_available?: boolean
   releases: string[]; error?: string
+}
+export type AppearanceSettings = { primary: string; secondary: string; header: string; icon: 'router' | 'network' | 'gauge' | 'workflow' }
+export type TlsStatus = {
+  installed: boolean; valid?: boolean; mode: string; subject?: string; issuer?: string
+  expires_at?: string; serial?: string; error?: string
 }

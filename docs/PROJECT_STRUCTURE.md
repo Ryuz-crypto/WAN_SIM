@@ -1,6 +1,6 @@
 # Project Structure
 
-Version `3.0.0-beta.1` evolves the React/FastAPI control plane while preserving `v2.0.13-stable` as the recommended stable release and `v1.119-stable` as the legacy stable release. `WANsim2.sh` remains the V1 entrypoint and `install-v2.sh` is the all-in-one lifecycle command for V2 and V3.
+Version `4.0.0-beta.2` evolves the React/FastAPI control plane while preserving `v3.0.0-stable` as the recommended stable release, `v2.0.13-stable` as the prior stable release and `v1.119-stable` as the legacy release. `WANsim2.sh` remains the V1 entrypoint and `install-v2.sh` is the all-in-one lifecycle command for V2, V3 and V4.
 
 Current layout:
 

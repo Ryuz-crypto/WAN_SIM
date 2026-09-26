@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import base64
 import json
 import os
 import tempfile
@@ -141,7 +142,8 @@ class ReleaseRunner(ManagementRunner):
             self.commands.append(command)
             return CommandResult(True, command, "\n".join([
                 "abc\trefs/tags/v2.0.13-stable",
-                "def\trefs/tags/v3.0.0-beta.1",
+                "def\trefs/tags/v3.0.0-stable",
+                "ghi\trefs/tags/v4.0.0-beta.2",
             ]))
         return super().probe(command, **kwargs)
 
@@ -440,6 +442,40 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertTrue(any(item["id"] == first["id"] for item in listed.json()))
 
+    def test_draft_configurations_can_be_hidden_restored_and_deleted(self) -> None:
+        created = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
+        hidden = self.client.patch(f"/api/v2/configurations/{created['id']}/visibility", json={"hidden": True})
+        self.assertEqual(hidden.status_code, 200)
+        self.assertTrue(hidden.json()["hidden"])
+        visible = self.client.patch(f"/api/v2/configurations/{created['id']}/visibility", json={"hidden": False})
+        self.assertFalse(visible.json()["hidden"])
+        deleted = self.client.delete(f"/api/v2/configurations/{created['id']}")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.get(f"/api/v2/configurations/{created['id']}").status_code, 404)
+
+    def test_active_or_referenced_configuration_cannot_be_hidden_or_deleted(self) -> None:
+        created = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
+        self.client.post(f"/api/v2/configurations/{created['id']}/deploy", json={"apply": True})
+        self.assertEqual(self.client.patch(f"/api/v2/configurations/{created['id']}/visibility", json={"hidden": True}).status_code, 409)
+        self.assertEqual(self.client.delete(f"/api/v2/configurations/{created['id']}").status_code, 409)
+
+    def test_appearance_is_persisted_and_tls_upload_is_validated(self) -> None:
+        appearance = {"primary": "#00aa88", "secondary": "#11bbdd", "header": "#123456", "icon": "network"}
+        saved = self.client.put("/api/v2/preferences/appearance", json=appearance)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(self.client.get("/api/v2/preferences/appearance").json(), appearance)
+        rejected = self.client.post("/api/v2/system/tls", json={
+            "mode": "pem-bundle", "certificateData": base64.b64encode(b"test bundle").decode(),
+            "confirmation": "incorrecta",
+        })
+        self.assertEqual(rejected.status_code, 409)
+        accepted = self.client.post("/api/v2/system/tls", json={
+            "mode": "pem-bundle", "certificateData": base64.b64encode(b"test bundle").decode(),
+            "confirmation": "INSTALAR CERTIFICADO",
+        })
+        self.assertEqual(accepted.status_code, 202)
+        self.assertEqual(accepted.json()["mode"], "dry-run")
+
     def test_interface_actions_protect_management_path(self) -> None:
         runner = ManagementRunner()
         client = TestClient(create_app(Path(self.directory.name) / "interface-actions", NetworkAgent(runner), api_key=API_KEY), headers=AUTH_HEADERS)
@@ -449,14 +485,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(applied.status_code, 200)
         self.assertIn(["ip", "link", "set", "lan0", "up"], runner.commands)
 
-    def test_official_v3_update_can_be_checked_and_scheduled(self) -> None:
+    def test_official_v4_update_can_be_checked_and_scheduled(self) -> None:
         runner = ReleaseRunner()
         client = TestClient(create_app(Path(self.directory.name) / "release-update", NetworkAgent(runner), api_key=API_KEY), headers=AUTH_HEADERS)
         releases = client.get("/api/v2/system/releases").json()
-        self.assertEqual(releases["latest"], "v3.0.0-beta.1")
-        rejected = client.post("/api/v2/system/update", json={"version": "v3.0.0-beta.1", "confirmation": "incorrecta"})
+        self.assertEqual(releases["latest"], "v4.0.0-beta.2")
+        self.assertEqual(releases["latest_stable"], "v3.0.0-stable")
+        rejected = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "incorrecta"})
         self.assertEqual(rejected.status_code, 409)
-        accepted = client.post("/api/v2/system/update", json={"version": "v3.0.0-beta.1", "confirmation": "ACTUALIZAR v3.0.0-beta.1"})
+        accepted = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "ACTUALIZAR v4.0.0-beta.2"})
         self.assertEqual(accepted.status_code, 202)
         self.assertTrue(any(command[:1] == ["systemd-run"] for command in runner.commands))
 

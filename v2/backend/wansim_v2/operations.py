@@ -52,6 +52,12 @@ class OperationsService:
     def schedule_update(self, version: str) -> dict:
         return self.agent.schedule_update(version)
 
+    def tls_status(self) -> dict:
+        return self.agent.tls_status()
+
+    def install_tls(self, payload: dict) -> dict:
+        return self.agent.install_tls(payload)
+
     def doctor(self) -> dict:
         checks: list[dict] = []
 

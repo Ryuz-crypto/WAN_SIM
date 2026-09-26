@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react'
 import {
-  AlertTriangle, Cable, CheckCircle2, ChevronLeft, ChevronRight, GitCompareArrows, Network,
-  Play, RefreshCw, RotateCcw, Save, ShieldAlert, WandSparkles, X,
+  AlertTriangle, Cable, CheckCircle2, ChevronLeft, ChevronRight, Eye, EyeOff, GitCompareArrows, Network,
+  Play, RefreshCw, RotateCcw, Save, ShieldAlert, Trash2, WandSparkles, X,
 } from 'lucide-react'
 import type { Config, Configuration, L3Link, NetworkInterface, PlanReview } from './types'
 
@@ -15,6 +15,9 @@ type Props = {
   canOperate: boolean
   configurations: Configuration[]
   onLoadConfiguration: (configuration: Configuration) => void
+  onHideConfiguration: (configuration: Configuration, hidden: boolean) => void
+  onDeleteConfiguration: (configuration: Configuration) => void
+  canDeleteConfigurations: boolean
   setName: (value: string) => void
   setConfig: Dispatch<SetStateAction<Config>>
   onReview: () => void
@@ -44,6 +47,7 @@ function Diagram({ config }: { config: Config }) {
 
 export function ConfigurationWizard(props: Props) {
   const [step, setStep] = useState(0)
+  const [showHidden, setShowHidden] = useState(false)
   const { config, interfaces, review } = props
   const updateLink = (index: number, patch: Partial<L3Link>) => props.setConfig(value => ({ ...value, l3: { ...value.l3, links: value.l3.links.map((link, position) => position === index ? { ...link, ...patch } : link) } }))
   const updateBridge = (index: number, patch: Partial<Config['bridge']['pairs'][number]>) => props.setConfig(value => ({ ...value, bridge: { pairs: value.bridge.pairs.map((pair, position) => position === index ? { ...pair, ...patch } : pair) } }))
@@ -109,7 +113,7 @@ export function ConfigurationWizard(props: Props) {
     </section>
 
     <section className="right-stack">
-      <section className="panel saved-configs"><div className="panel-heading"><div><span className="eyebrow">Partir de una existente</span><h2>Configuraciones</h2></div><Save size={20} /></div>{props.configurations.length ? <div className="compact-config-list">{props.configurations.slice(0, 6).map(item => <button key={item.id} onClick={() => props.onLoadConfiguration(item)}><span className={`state ${item.state.toLowerCase()}`}>{item.state}</span><strong>{item.name}</strong><small>{item.config.topology === 'nat' ? 'L3 / NAT' : 'Bridge L2'}</small></button>)}</div> : <p className="empty">Sin configuraciones guardadas.</p>}</section>
+      <section className="panel saved-configs"><div className="panel-heading"><div><span className="eyebrow">Partir de una existente</span><h2>Configuraciones</h2></div><button className="icon-button light" title={showHidden ? 'Ocultar configuraciones archivadas' : 'Mostrar configuraciones ocultas'} onClick={() => setShowHidden(value => !value)}>{showHidden ? <Eye size={18} /> : <EyeOff size={18} />}</button></div>{props.configurations.filter(item => showHidden || !item.hidden).length ? <div className="compact-config-list">{props.configurations.filter(item => showHidden || !item.hidden).slice(0, 8).map(item => <article key={item.id} className={item.hidden ? 'hidden-config' : ''}><button className="config-load" onClick={() => props.onLoadConfiguration(item)}><span className={`state ${item.state.toLowerCase()}`}>{item.hidden ? 'OCULTA' : item.state}</span><strong>{item.name}</strong><small>{item.config.topology === 'nat' ? 'L3 / NAT' : 'Bridge L2'}</small></button><div className="config-actions"><button className="icon-button light" disabled={item.state === 'ACTIVE'} title={item.hidden ? `Mostrar ${item.name}` : `Ocultar ${item.name}`} onClick={() => props.onHideConfiguration(item, !item.hidden)}>{item.hidden ? <Eye size={15} /> : <EyeOff size={15} />}</button>{props.canDeleteConfigurations && <button className="icon-button danger" disabled={item.state === 'ACTIVE'} title={`Eliminar ${item.name}`} onClick={() => props.onDeleteConfiguration(item)}><Trash2 size={15} /></button>}</div></article>)}</div> : <p className="empty">Sin configuraciones visibles.</p>}</section>
       <section className="panel topology-preview"><div className="panel-heading"><div><span className="eyebrow">Vista conceptual</span><h2>Topología propuesta</h2></div><GitCompareArrows size={22} /></div><Diagram config={config} /></section>
       <section className="panel selection-summary"><div className="panel-heading"><div><span className="eyebrow">Selección</span><h2>Resumen</h2></div><CheckCircle2 size={22} /></div><dl><div><dt>Modo</dt><dd>{config.topology === 'nat' ? 'L3 / NAT' : 'Bridge L2'}</dd></div><div><dt>Pares</dt><dd>{config.topology === 'nat' ? config.l3.links.length : config.bridge.pairs.length}</dd></div><div><dt>DHCP LAN</dt><dd>{config.topology === 'nat' && config.dhcpEnabled ? 'Activo' : 'Inactivo'}</dd></div><div><dt>Ruta principal</dt><dd>{interfaces.filter(item => item.is_management).map(item => item.name).join(', ') || 'No detectada'}</dd></div></dl></section>
     </section>

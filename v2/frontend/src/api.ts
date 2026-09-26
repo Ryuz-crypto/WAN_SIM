@@ -1,5 +1,5 @@
 import type {
-  AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, Identity, Overview, PlanReview, ReleaseStatus,
+  AppearanceSettings, AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, Identity, Overview, PlanReview, ReleaseStatus, TlsStatus,
   HostBackup, RecoverySnapshot, TelegramBot, TelegramBotCreated, TelegramPermission, User, UserRole,
 } from './types'
 
@@ -53,6 +53,8 @@ export const api = {
   doctor: () => request<DoctorReport>('/api/v2/operations/doctor'),
   createConfig: (name: string, config: ConfigPayload) => request<Configuration>('/api/v2/configurations', { method: 'POST', body: JSON.stringify({ name, config }) }),
   configurations: () => request<Configuration[]>('/api/v2/configurations'),
+  setConfigurationHidden: (id: string, hidden: boolean) => request<Configuration>(`/api/v2/configurations/${id}/visibility`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
+  deleteConfiguration: (id: string) => request<{ ok: boolean }>(`/api/v2/configurations/${id}`, { method: 'DELETE' }),
   plan: (id: string) => request<PlanReview>(`/api/v2/configurations/${id}/plan`, { method: 'POST' }),
   deploy: (id: string, apply: boolean, confirmation?: string, managementConfirmation?: string) => request<Deployment>(`/api/v2/configurations/${id}/deploy`, { method: 'POST', body: JSON.stringify({ apply, confirmation, managementConfirmation }), signal: AbortSignal.timeout(120000) }),
   confirmDeployment: (id: string) => request<Deployment>(`/api/v2/deployments/${id}/confirm`, { method: 'POST', signal: AbortSignal.timeout(30000) }),
@@ -66,6 +68,10 @@ export const api = {
   auditEvents: () => request<AuditEvent[]>('/api/v2/audit/events'),
   releases: () => request<ReleaseStatus>('/api/v2/system/releases'),
   updateSystem: (version: string, confirmation: string) => request<{ ok: boolean; unit: string; version: string }>('/api/v2/system/update', { method: 'POST', body: JSON.stringify({ version, confirmation }) }),
+  tlsStatus: () => request<TlsStatus>('/api/v2/system/tls'),
+  installTls: (payload: { mode: string; certificateData: string; keyData?: string; password?: string; confirmation: string }) => request<{ ok: boolean; restart_scheduled: boolean; certificate?: TlsStatus }>('/api/v2/system/tls', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(120000) }),
+  appearance: () => request<AppearanceSettings>('/api/v2/preferences/appearance'),
+  updateAppearance: (payload: AppearanceSettings) => request<AppearanceSettings>('/api/v2/preferences/appearance', { method: 'PUT', body: JSON.stringify(payload) }),
   netem: (payload: { interface: string; delayMs: number; jitterMs: number; lossPercent: number }) => request('/api/v2/operations/netem', { method: 'POST', body: JSON.stringify(payload) }),
   restart: (service: string) => request('/api/v2/operations/services/restart', { method: 'POST', body: JSON.stringify({ service }) }),
   bots: () => request<TelegramBot[]>('/api/v2/telegram/bots'),

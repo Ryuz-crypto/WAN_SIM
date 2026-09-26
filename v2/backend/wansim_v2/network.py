@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import base64
+import binascii
+import shutil
 import subprocess
+import tempfile
 from hashlib import sha256
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -561,6 +565,160 @@ class NetworkAgent:
             "raw": output if active else "",
         }
 
+    def tls_status(self) -> dict:
+        root = Path(os.getenv("WANSIM_TLS_DIR", "/etc/wansim/certs"))
+        tls_mode = os.getenv("WANSIM_HTTPS_MODE", "off")
+        env_file = Path(os.getenv("WANSIM_ENV_FILE", "/etc/wansim/wansim.env"))
+        try:
+            match = re.search(r'^WANSIM_HTTPS_MODE=["\']?([^"\'\n]+)', env_file.read_text(encoding="utf-8"), re.MULTILINE)
+            if match:
+                tls_mode = match.group(1)
+        except OSError:
+            pass
+        certificate = root / "fullchain.pem"
+        key = root / "privkey.pem"
+        if not certificate.is_file() or not key.is_file():
+            return {"installed": False, "mode": tls_mode}
+        result = self.runner.probe([
+            "openssl", "x509", "-in", str(certificate), "-noout", "-subject", "-issuer", "-enddate", "-serial",
+        ])
+        if not result.ok:
+            return {"installed": True, "valid": False, "mode": tls_mode, "error": result.output}
+        fields: dict[str, str | bool] = {
+            "installed": True, "valid": True, "mode": tls_mode,
+        }
+        for line in result.output.splitlines():
+            if "=" in line:
+                key_name, value = line.split("=", 1)
+                fields[{"notAfter": "expires_at"}.get(key_name.strip(), key_name.strip().lower())] = value.strip()
+        return fields
+
+    @staticmethod
+    def _decode_tls(value: str, label: str) -> bytes:
+        try:
+            decoded = base64.b64decode(value, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ValueError(f"{label} no contiene Base64 válido.") from error
+        if not decoded or len(decoded) > 3_000_000:
+            raise ValueError(f"{label} está vacío o excede 3 MB.")
+        return decoded
+
+    @staticmethod
+    def _set_env_value(path: Path, key: str, value: str) -> None:
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        replacement = f'{key}="{value}"'
+        updated, found = [], False
+        for line in lines:
+            if re.match(rf"^{re.escape(key)}=", line):
+                updated.append(replacement)
+                found = True
+            else:
+                updated.append(line)
+        if not found:
+            updated.append(replacement)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text("\n".join(updated) + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o640)
+        os.replace(temporary, path)
+
+    def install_tls(self, payload: dict) -> dict:
+        if payload.get("confirmation") != "INSTALAR CERTIFICADO":
+            return {"ok": False, "error": "La confirmación TLS no coincide."}
+        mode = str(payload.get("mode", ""))
+        if mode not in {"pem", "pem-bundle", "pfx", "der"}:
+            return {"ok": False, "error": "Formato TLS no permitido."}
+        try:
+            certificate_data = self._decode_tls(str(payload.get("certificate_data", "")), "El certificado")
+            key_data = b"" if mode in {"pem-bundle", "pfx"} else self._decode_tls(str(payload.get("key_data", "")), "La clave privada")
+        except ValueError as error:
+            return {"ok": False, "error": str(error)}
+        if self.runner.mode != "host":
+            return {"ok": True, "mode": "dry-run", "format": mode, "restart_scheduled": False}
+
+        root = Path(os.getenv("WANSIM_TLS_DIR", "/etc/wansim/certs"))
+        root.parent.mkdir(parents=True, exist_ok=True)
+        stage = Path(tempfile.mkdtemp(prefix=".tls-", dir=str(root.parent)))
+        source = stage / "source"
+        source.write_bytes(certificate_data)
+        os.chmod(source, 0o600)
+        output_cert, output_key = stage / "fullchain.pem", stage / "privkey.pem"
+        password_input = f"{payload.get('password', '')}\n"
+        try:
+            if mode == "pem":
+                shutil.copyfile(source, output_cert)
+                key_source = stage / "key.pem"
+                key_source.write_bytes(key_data)
+                result = self.runner.run([
+                    "openssl", "pkey", "-in", str(key_source), "-out", str(output_key), "-passin", "stdin",
+                ], input_data=password_input)
+                if not result.ok:
+                    raise ValueError(result.output)
+            elif mode == "pem-bundle":
+                commands = [
+                    (["openssl", "x509", "-in", str(source), "-out", str(output_cert)], None),
+                    (["openssl", "pkey", "-in", str(source), "-out", str(output_key), "-passin", "stdin"], password_input),
+                ]
+                for command, input_data in commands:
+                    result = self.runner.run(command, input_data=input_data)
+                    if not result.ok:
+                        raise ValueError(result.output)
+            elif mode == "pfx":
+                commands = [
+                    ["openssl", "pkcs12", "-in", str(source), "-nokeys", "-out", str(output_cert), "-passin", "stdin"],
+                    ["openssl", "pkcs12", "-in", str(source), "-nocerts", "-nodes", "-out", str(output_key), "-passin", "stdin"],
+                ]
+                for command in commands:
+                    result = self.runner.run(command, input_data=password_input)
+                    if not result.ok:
+                        raise ValueError(result.output)
+            else:
+                key_source = stage / "key.der"
+                key_source.write_bytes(key_data)
+                commands = [
+                    ["openssl", "x509", "-inform", "DER", "-in", str(source), "-out", str(output_cert)],
+                    ["openssl", "pkey", "-inform", "DER", "-in", str(key_source), "-out", str(output_key), "-passin", "stdin"],
+                ]
+                for command in commands:
+                    result = self.runner.run(command, input_data=password_input)
+                    if not result.ok:
+                        raise ValueError(result.output)
+
+            checks = [
+                ["openssl", "x509", "-in", str(output_cert), "-noout", "-checkend", "86400"],
+                ["openssl", "pkey", "-in", str(output_key), "-noout"],
+                ["openssl", "x509", "-in", str(output_cert), "-pubkey", "-noout", "-out", str(stage / "cert.pub")],
+                ["openssl", "pkey", "-in", str(output_key), "-pubout", "-out", str(stage / "key.pub")],
+            ]
+            for command in checks:
+                result = self.runner.run(command)
+                if not result.ok:
+                    raise ValueError(result.output)
+            if (stage / "cert.pub").read_bytes() != (stage / "key.pub").read_bytes():
+                raise ValueError("El certificado y la clave privada no corresponden.")
+
+            backup_root = Path(os.getenv("WANSIM_TLS_BACKUP_DIR", "/var/lib/wansim/tls-backups"))
+            backup = backup_root / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            if root.exists() and (root / "fullchain.pem").exists():
+                backup.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / "fullchain.pem", backup / "fullchain.pem")
+                if (root / "privkey.pem").exists():
+                    shutil.copy2(root / "privkey.pem", backup / "privkey.pem")
+            root.mkdir(parents=True, exist_ok=True)
+            for staged, destination in ((output_cert, root / "fullchain.pem"), (output_key, root / "privkey.pem")):
+                os.chmod(staged, 0o640)
+                os.replace(staged, destination)
+            env_file = Path(os.getenv("WANSIM_ENV_FILE", "/etc/wansim/wansim.env"))
+            env_file.parent.mkdir(parents=True, exist_ok=True)
+            self._set_env_value(env_file, "WANSIM_HTTPS_MODE", "pem")
+            self._set_env_value(env_file, "WANSIM_TLS_DIR", str(root))
+            restart = self.runner.run(["systemctl", "--no-block", "reload-or-restart", "wansim-control-plane.service"])
+            status = self.tls_status()
+            return {"ok": restart.ok, "format": mode, "restart_scheduled": restart.ok, "certificate": status, "error": "" if restart.ok else restart.output}
+        except (OSError, ValueError) as error:
+            return {"ok": False, "error": f"No se instaló el certificado: {error}"}
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+
     def interface_action(self, interface: str, action: str) -> dict:
         items = {item["name"]: item for item in self.interfaces()}
         if interface not in items:
@@ -616,7 +774,7 @@ class NetworkAgent:
         }
 
     def schedule_update(self, version: str) -> dict:
-        if not re.fullmatch(r"v[23]\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)", version):
+        if not re.fullmatch(r"v[234]\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)", version):
             return {"ok": False, "error": "Etiqueta de versión no permitida."}
         available = self.release_status()
         if not available.get("ok") or version not in available.get("releases", []):
