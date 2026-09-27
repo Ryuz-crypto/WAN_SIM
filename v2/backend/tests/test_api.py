@@ -705,6 +705,15 @@ class ApiTests(unittest.TestCase):
         callbacks = json.dumps(gateway.messages[-1]["keyboard"])
         self.assertIn("menu|interfaces", callbacks)
         self.assertIn("menu|degradation", callbacks)
+        self.assertIn("menu|language", callbacks)
+        language = client.post(
+            f"/api/v2/telegram/bots/{bot_id}/webhook", headers={"X-Telegram-Bot-Api-Secret-Token": secret},
+            json={"callback_query": {"id": "language-en", "data": "lang|en", "message": {"chat": {"id": 1001}}}},
+        )
+        self.assertEqual(language.status_code, 200)
+        self.assertIn("Language updated", gateway.messages[-1]["text"])
+        self.assertIn("General status", json.dumps(gateway.messages[-1]["keyboard"]))
+        self.assertEqual(client.app.state.repository.get_setting(f"telegram.locale.{bot_id}.1001"), "en")
 
     def test_telegram_polling_processes_buttons_without_public_webhook(self) -> None:
         gateway = RecordingTelegramGateway()

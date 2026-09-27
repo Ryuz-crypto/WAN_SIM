@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type SetStateAction } from 'react'
 import {
   Activity, ArchiveRestore, Bot, FileDown, Gauge, GitBranch, KeyRound, LayoutDashboard, LockKeyhole, LogOut, Network, Palette, Play, RefreshCw,
   Router, ShieldCheck, Stethoscope, Trash2, UserCog, Workflow,
@@ -17,6 +17,7 @@ import { AppearancePanel } from './AppearancePanel'
 import { CapturePanel } from './CapturePanel'
 import { LiveVisualization } from './LiveVisualization'
 import { TelegramPanel } from './TelegramPanel'
+import { initialLocale, usePageTranslation, type Locale } from './i18n'
 import type { AppearanceSettings, Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot } from './types'
 
 const emptyLink = (): L3Link => ({ wan: '', lan: '', lanMode: 'vlan', vlans: 1, startVlan: 100, baseOctet: 10, wanMode: 'dhcp', wanCidr: '', wanGateway: '' })
@@ -35,6 +36,8 @@ function configPayload(config: Config): ConfigPayload {
 }
 
 function App() {
+  const appRef = useRef<HTMLElement>(null)
+  const [locale, setLocale] = useState<Locale>(initialLocale)
   const [apiKey, setApiKey] = useState(() => window.sessionStorage.getItem('wansim-api-key') ?? '')
   const [sessionToken, setSessionToken] = useState(() => window.sessionStorage.getItem('wansim-session-token') ?? '')
   const [identity, setIdentity] = useState<Identity | null>(null)
@@ -60,6 +63,7 @@ function App() {
   const [confirmationText, setConfirmationText] = useState('')
   const [managementConfirmationText, setManagementConfirmationText] = useState('')
   const [appearance, setAppearance] = useState<AppearanceSettings>(defaultAppearance)
+  usePageTranslation(appRef, locale)
 
   const interfaces = overview?.interfaces ?? []
   const authenticated = Boolean(apiKey || sessionToken)
@@ -204,8 +208,8 @@ function App() {
   }
   const BrandIcon = brandIcons[appearance.icon]
   const themeStyle = { '--green': appearance.primary, '--cyan': appearance.secondary, '--brand-header': appearance.header, '--page-bg': appearance.background, '--surface': appearance.surface, '--text': appearance.text, '--app-font': fontStacks[appearance.font] } as CSSProperties
-  return <main className="app-shell" style={themeStyle}>
-    <header className="topbar"><div className="brand">{appearance.brand_image ? <img src={appearance.brand_image} alt="Marca del panel" /> : <BrandIcon size={28} />}<div><strong>{appearance.panel_name}</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions">{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '4.1.0-beta.2'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
+  return <main ref={appRef} className="app-shell" style={themeStyle}>
+    <header className="topbar"><div className="brand">{appearance.brand_image ? <img src={appearance.brand_image} alt="Marca del panel" /> : <BrandIcon size={28} />}<div><strong>{appearance.panel_name}</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions"><label className="language-picker"><span>Idioma</span><select aria-label="Idioma" value={locale} onChange={event => setLocale(event.target.value as Locale)}><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></label>{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '4.1.0-stable'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
     {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><p className="login-message">{appearance.login_message}</p><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
     {authenticated && identity && <>
     <nav className="nav-tabs" aria-label="Navegación principal">

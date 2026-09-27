@@ -204,8 +204,9 @@ class TelegramService:
             raise LookupError("Bot no encontrado.")
         if chat_id not in bot["allowed_chat_ids"]:
             raise PermissionError("El chat no está autorizado para este bot.")
-        menu = self._main_menu(bot["permission"])
-        result = self.gateway.send_message(bot["token"], chat_id, "RYUZ WAN SIM: conexión validada. El menú operativo está listo.", menu)
+        locale = self._chat_locale(bot_id, chat_id)
+        menu = self._localize_result({"text": "RYUZ WAN SIM: conexión validada. El menú operativo está listo.", "keyboard": self._main_menu(bot["permission"])}, locale)
+        result = self.gateway.send_message(bot["token"], chat_id, menu["text"], menu["keyboard"])
         if not result.get("ok"):
             raise RuntimeError(result.get("error", "Telegram rechazó el mensaje de prueba."))
         return result
@@ -254,7 +255,22 @@ class TelegramService:
         data = callback.get("data") or ((message.get("text") or "").strip())
         if callback.get("id"):
             self.gateway.answer_callback(bot["token"], str(callback["id"]))
-        result = self._dispatch(bot["permission"], data)
+        locale = self._chat_locale(bot_id, chat_id)
+        if data == "menu|language":
+            result = {"action": "language", "text": "Selecciona el idioma del bot.", "keyboard": [
+                [{"text": "Español", "callback_data": "lang|es"}, {"text": "English", "callback_data": "lang|en"}, {"text": "Português", "callback_data": "lang|pt"}],
+                [{"text": "Menú", "callback_data": "menu|main"}],
+            ]}
+        elif data.startswith("lang|"):
+            selected = data.split("|", 1)[1]
+            if selected not in {"es", "en", "pt"}:
+                raise ValueError("Idioma no admitido.")
+            self.repository.set_setting(self._locale_key(bot_id, chat_id), selected)
+            locale = selected
+            result = {"action": "language", "text": "Idioma actualizado.\nRYUZ WAN SIM · Centro de operación\nSelecciona una vista o acción.", "keyboard": self._main_menu(bot["permission"])}
+        else:
+            result = self._dispatch(bot["permission"], data)
+        result = self._localize_result(result, locale)
         delivery = self.gateway.send_message(bot["token"], chat_id, result["text"], result.get("keyboard"))
         if not delivery.get("ok"):
             raise RuntimeError(delivery.get("error", "Telegram rechazó la respuesta."))
@@ -332,8 +348,56 @@ class TelegramService:
         ]
         if permission in (TelegramPermission.OPERATE.value, TelegramPermission.ADMIN.value):
             rows.append([{"text": "Degradación Netem", "callback_data": "menu|degradation"}])
-        rows.append([{"text": "Actualizar menú", "callback_data": "menu|main"}])
+        rows.append([{"text": "Idioma / Language", "callback_data": "menu|language"}, {"text": "Actualizar menú", "callback_data": "menu|main"}])
         return rows
+
+    @staticmethod
+    def _locale_key(bot_id: str, chat_id: int) -> str:
+        return f"telegram.locale.{bot_id}.{chat_id}"
+
+    def _chat_locale(self, bot_id: str, chat_id: int) -> str:
+        value = self.repository.get_setting(self._locale_key(bot_id, chat_id))
+        return value if value in {"es", "en", "pt"} else "es"
+
+    @staticmethod
+    def _localize_result(result: dict, locale: str) -> dict:
+        if locale == "es":
+            return result
+        translations = {
+            "en": {
+                "Idioma actualizado.": "Language updated.", "Selecciona el idioma del bot.": "Select the bot language.",
+                "conexión validada. El menú operativo está listo.": "connection validated. The operations menu is ready.",
+                "Centro de operación": "Operations center", "Selecciona una vista o acción.": "Select a view or action.",
+                "Estado general": "General status", "Interfaces y tráfico": "Interfaces and traffic", "Interfaces": "Interfaces",
+                "Degradación Netem": "Netem degradation", "Actualizar menú": "Refresh menu", "Actualizar": "Refresh", "Menú": "Menu",
+                "Modo:": "Mode:", "Topología:": "Topology:", "sin configuración activa": "no active configuration",
+                "Enlaces degradados:": "Degraded links:", "DEGRADADA": "DEGRADED", "normal": "normal", "Tráfico:": "Traffic:",
+                "Estado:": "Status:", "Pérdida": "Loss", "Latencia": "Latency", "Limpiar perfil": "Clear profile",
+                "Otro perfil": "Another profile", "Perfiles para": "Profiles for", "Selecciona una interfaz para aplicar un perfil.": "Select an interface to apply a profile.",
+                "Perfil aplicado en": "Profile applied on", "pérdida": "loss", "Volver": "Back",
+            },
+            "pt": {
+                "Idioma actualizado.": "Idioma atualizado.", "Selecciona el idioma del bot.": "Selecione o idioma do bot.",
+                "conexión validada. El menú operativo está listo.": "conexão validada. O menu operacional está pronto.",
+                "Centro de operación": "Centro de operação", "Selecciona una vista o acción.": "Selecione uma visualização ou ação.",
+                "Estado general": "Estado geral", "Interfaces y tráfico": "Interfaces e tráfego", "Interfaces": "Interfaces",
+                "Degradación Netem": "Degradação Netem", "Actualizar menú": "Atualizar menu", "Actualizar": "Atualizar", "Menú": "Menu",
+                "Modo:": "Modo:", "Topología:": "Topologia:", "sin configuración activa": "sem configuração ativa",
+                "Enlaces degradados:": "Links degradados:", "DEGRADADA": "DEGRADADA", "normal": "normal", "Tráfico:": "Tráfego:",
+                "Estado:": "Estado:", "Pérdida": "Perda", "Latencia": "Latência", "Limpiar perfil": "Limpar perfil",
+                "Otro perfil": "Outro perfil", "Perfiles para": "Perfis para", "Selecciona una interfaz para aplicar un perfil.": "Selecione uma interface para aplicar um perfil.",
+                "Perfil aplicado en": "Perfil aplicado em", "pérdida": "perda", "Volver": "Voltar",
+            },
+        }[locale]
+        def translated(value: str) -> str:
+            for source, target in translations.items():
+                value = value.replace(source, target)
+            return value
+        return {
+            **result,
+            "text": translated(result["text"]),
+            "keyboard": [[{**button, "text": translated(button["text"])} for button in row] for row in result.get("keyboard", [])],
+        }
 
     @staticmethod
     def _require(permission: str, minimum: TelegramPermission) -> None:

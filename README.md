@@ -1,6 +1,6 @@
 # Ryuz WAN Simulator
 
-[![Versión pública](https://img.shields.io/badge/versi%C3%B3n-v4.1.0--beta.2-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.1.0-beta.2)
+[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v4.1.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.1.0-stable)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -8,18 +8,16 @@
 
 Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin etiqueta, DHCP, `tc/netem`, HTTPS, Telegram y panel web.
 
-**Versión pública para evaluación:** [`v4.1.0-beta.2`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.1.0-beta.2)
+**Versión estable recomendada:** [`v4.1.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.1.0-stable)
 
-**Versión estable recomendada:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable)
-
-**Versiones estables anteriores:** [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
+**Versiones estables anteriores:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable), [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
 **Autor:** decameru@outlook.com
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
-| Evaluación pública de las funciones nuevas | `v4.1.0-beta.2` | `sudo ./install-v2.sh install` |
-| Producción con FastAPI, ReactUI y rollback | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
+| Producción multilenguaje con FastAPI, ReactUI y rollback | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
+| Estable V3 conservada | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
 
@@ -37,7 +35,7 @@ V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada ve
 - Telegram con botones operativos.
 - V2 agrega FastAPI, ReactUI, SQLite, Docker Compose, rollback y CLI administrativo.
 - V3 estable agrega configuración reutilizable, Netem observable, operación de interfaces, auditoría humana, usuarios eliminables y actualización desde ReactUI.
-- V4.1 Beta 2 agrega polling automático para que Telegram funcione únicamente con el token, además de purga controlada, telemetría en vivo, PCAP y personalización ampliada.
+- V4.1 estable agrega español, inglés y portugués, polling automático de Telegram, purga controlada, telemetría en vivo, PCAP y personalización ampliada.
 
 ## Sistemas Soportados
 
@@ -54,16 +52,16 @@ El instalador acepta arquitecturas `x86_64` y `aarch64`; la matriz automática p
 
 Se requiere Linux con `systemd`, acceso a Internet y un usuario con permisos `sudo`.
 
-## Instalar V4.1.0 Beta 2 Pública
+## Instalar V4.1.0 Stable
 
-V4 es pública para evaluación, pero todavía no reemplaza a V3 estable. Conserva acceso por consola durante las pruebas de red.
+V4.1 es la versión estable recomendada. Conserva acceso por consola al modificar la topología de administración.
 
 ### Ubuntu Server, Ubuntu Workstation o Debian
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y git sudo
-git clone --branch v4.1.0-beta.2 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.1.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -74,7 +72,7 @@ sudo ./install-v2.sh install
 ```bash
 sudo dnf makecache -y
 sudo dnf install -y git sudo
-git clone --branch v4.1.0-beta.2 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.1.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -84,17 +82,17 @@ Actualizar desde `v3.0.1-stable`:
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v4.1.0-beta.2
+sudo wansim upgrade v4.1.0-stable
 sudo wansim doctor
 ```
 
-Los mismos tres comandos actualizan directamente una instalación `v4.1.0-beta.1` a Beta 2 sin volver a registrar el bot.
+Los mismos tres comandos actualizan directamente cualquier Beta 4.0/4.1 sin volver a registrar bots ni configuraciones.
 
 Si estás en `v3.0.0-stable`, instala primero el puente compatible y después V4:
 
 ```bash
 sudo wansim upgrade v3.0.1-stable
-sudo wansim upgrade v4.1.0-beta.2
+sudo wansim upgrade v4.1.0-stable
 ```
 
 El regreso conserva los datos y utiliza el respaldo transaccional:
@@ -281,11 +279,12 @@ sudo sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env
 
 En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `admin`, cierra sesión y vuelve a ingresar con usuario y contraseña. Después podrás crear roles `viewer`, `operator` y `admin`.
 
-## Novedades De V4.1.0 Beta 2
+## Novedades De V4.1.0 Stable
 
 - Eliminar snapshots individualmente y purgar configuraciones inactivas junto con su historial mediante confirmación exacta y auditoría.
 - Autodetectar nombre y Chat ID de Telegram usando únicamente el token después de enviar `/start`.
 - Procesar mensajes y botones por polling automático en Ubuntu cuando no existe un webhook público.
+- Cambiar ReactUI y Telegram entre español, inglés y portugués conservando la preferencia.
 - Menú Telegram organizado para estado, interfaces, tráfico y perfiles Netem según permisos.
 - Visualización cada dos segundos del ancho de banda y las interfaces afectadas por latencia, jitter o pérdida.
 - Capturas PCAP sobre interfaces Router o Bridge con filtros RAW, host, red, puerto y protocolo; descarga, detención, borrado y retención máxima de siete días.
@@ -335,8 +334,7 @@ La aceptación Vagrant ejecuta instalación, fallo inducido y rollback, reparaci
 
 ## Documentación
 
-- [V4.1 Beta 2 pública](docs/V4_1_BETA2.md)
-- [V4.1 Beta 1](docs/V4_1_BETA1.md)
+- [V4.1 estable](docs/V4_STABLE.md)
 - [V3 estable](docs/V3_PUBLIC_BETA.md)
 - [Instalador V2](docs/V2_INSTALLER.md)
 - [Operación V2](docs/V2_OPERATIONS.md)
