@@ -11,7 +11,10 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => window.sessionStorage.setItem('wansim-api-key', 'browser-test-key'));
+    await page.addInitScript(() => {
+      window.sessionStorage.setItem('wansim-api-key', 'browser-test-key');
+      window.localStorage.setItem('wansim-locale', 'es');
+    });
     let createdPayload = null;
     await page.route('http://wansim-v2.test/**', async route => {
       const request = route.request();
