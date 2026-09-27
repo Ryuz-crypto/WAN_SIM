@@ -774,7 +774,7 @@ class NetworkAgent:
         }
 
     def schedule_update(self, version: str) -> dict:
-        if not re.fullmatch(r"v[234]\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)", version):
+        if not re.fullmatch(r"v(?:[2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)", version):
             return {"ok": False, "error": "Etiqueta de versión no permitida."}
         available = self.release_status()
         if not available.get("ok") or version not in available.get("releases", []):

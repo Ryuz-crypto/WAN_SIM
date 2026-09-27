@@ -12,6 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from wansim_v2.api import create_app
+from wansim_v2.models import UpdateApplyRequest
 from wansim_v2.network import CommandRunner, NetworkAgent
 from wansim_v2.telegram import TelegramGateway
 
@@ -496,6 +497,10 @@ class ApiTests(unittest.TestCase):
         accepted = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "ACTUALIZAR v4.0.0-beta.2"})
         self.assertEqual(accepted.status_code, 202)
         self.assertTrue(any(command[:1] == ["systemd-run"] for command in runner.commands))
+
+    def test_update_contract_accepts_future_major_versions(self) -> None:
+        payload = UpdateApplyRequest(version="v10.2.3-rc.4", confirmation="ACTUALIZAR v10.2.3-rc.4")
+        self.assertEqual(payload.version, "v10.2.3-rc.4")
 
     def test_password_rotation_revokes_existing_session(self) -> None:
         self.client.post("/api/v2/auth/users", json={
