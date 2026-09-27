@@ -111,8 +111,9 @@ class OperationsService:
 
         bots = self.repository.list_telegram_bots()
         enabled_bots = [item for item in bots if item.enabled]
-        unsynchronized = [item.name for item in enabled_bots if not item.webhook_url]
-        add("telegram", "warning" if unsynchronized else "ok", "Bots de Telegram", f"{len(enabled_bots)} habilitados; {len(unsynchronized)} sin webhook.", "Sincroniza los bots habilitados que no tengan webhook.")
+        polling = [item.name for item in enabled_bots if not item.webhook_url]
+        webhooks = len(enabled_bots) - len(polling)
+        add("telegram", "ok", "Bots de Telegram", f"{len(enabled_bots)} habilitados; {len(polling)} por polling automático y {webhooks} por webhook HTTPS.", "")
 
         https_mode = os.getenv("WANSIM_HTTPS_MODE", "unknown")
         add("tls", "warning" if https_mode in {"off", "unknown"} else "ok", "Publicación TLS", f"Modo HTTPS: {https_mode}.", "Configura HTTPS antes de publicar ReactUI fuera del laboratorio.")

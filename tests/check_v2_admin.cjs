@@ -15,19 +15,19 @@ async function main() {
     await page.route('http://wansim-admin.test/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.1.0-beta.1', execution_mode: 'dry-run' } });
+      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.1.0-beta.2', execution_mode: 'dry-run' } });
       if (url.pathname === '/api/v2/auth/me') return route.fulfill({ json: { id: 'legacy-api-key', username: 'bootstrap-admin', role: 'admin', auth: 'api_key' } });
       if (url.pathname === '/api/v2/operations/overview') return route.fulfill({ json: { execution_mode: 'dry-run', active_configuration: null, deployments: [], leases: [], services: [], interfaces: [{ name: 'ens192', mac: '00:50:56:00:00:02', state: 'UP', ips: [], rx_bytes: 1000, tx_bytes: 2000, rx_mbps: 10.25, tx_mbps: 4.5, total_mbps: 14.75, is_management: false, netem: { active: true, delay_ms: 40, jitter_ms: 5, loss_percent: 1 } }] } });
       if (url.pathname === '/api/v2/operations/captures') return route.fulfill({ json: [] });
       if (url.pathname === '/api/v2/deployments') return route.fulfill({ json: [] });
-      if (url.pathname === '/api/v2/telegram/bots') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/v2/telegram/bots') return route.fulfill({ json: [{ id: 'bot-ubuntu', name: 'Ubuntu NOC', token_hint: '123456…demo', allowed_chat_ids: [1001], permission: 'operate', enabled: true, webhook_url: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/configurations') return route.fulfill({ json: [{ id: 'config-active', name: 'Laboratorio activo', state: 'ACTIVE', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens160', output: 'ens192' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { id: 'config-draft', name: 'Borrador de sucursal', state: 'DRAFT', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens224', output: 'ens256' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/recovery/snapshots') return route.fulfill({ json: [{ id: 'snapshot-0001', configuration_id: 'config-0001', created_at: new Date().toISOString(), version: '2.0.12-rev1', checksum: 'abc123', integrity: true, topology: 'nat' }] });
       if (url.pathname === '/api/v2/recovery/backups') return route.fulfill({ json: [{ name: 'wansim-2.0.8-prestable.tar.gz', size: 3145728, created_at: new Date().toISOString(), checksum: 'def456', integrity: true }] });
-      if (url.pathname === '/api/v2/operations/doctor') return route.fulfill({ json: { generated_at: new Date().toISOString(), status: 'warning', summary: { ok: 2, warning: 1, error: 0 }, checks: [{ component: 'database', status: 'ok', title: 'Integridad SQLite', detail: 'ok', remediation: '', restart_service: '' }, { component: 'telegram', status: 'warning', title: 'Bots de Telegram', detail: '1 sin webhook.', remediation: 'Sincroniza el bot.', restart_service: '' }] } });
+      if (url.pathname === '/api/v2/operations/doctor') return route.fulfill({ json: { generated_at: new Date().toISOString(), status: 'ok', summary: { ok: 2, warning: 0, error: 0 }, checks: [{ component: 'database', status: 'ok', title: 'Integridad SQLite', detail: 'ok', remediation: '', restart_service: '' }, { component: 'telegram', status: 'ok', title: 'Bots de Telegram', detail: '1 habilitado; 1 por polling automático y 0 por webhook HTTPS.', remediation: '', restart_service: '' }] } });
       if (url.pathname === '/api/v2/audit/events') return route.fulfill({ json: [{ id: 'audit-1', actor: 'bootstrap-admin', role: 'admin', action: 'recovery.restore', target: 'snapshot-0001', detail: {}, created_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/auth/users') return route.fulfill({ json: [{ id: 'user-1', username: 'bootstrap-admin', role: 'admin', enabled: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
-      if (url.pathname === '/api/v2/system/releases') return route.fulfill({ json: { ok: true, current: '4.1.0-beta.1', latest: 'v4.1.0-beta.1', latest_stable: 'v3.0.1-stable', update_available: false, releases: ['v4.1.0-beta.1', 'v3.0.1-stable'] } });
+      if (url.pathname === '/api/v2/system/releases') return route.fulfill({ json: { ok: true, current: '4.1.0-beta.2', latest: 'v4.1.0-beta.2', latest_stable: 'v3.0.1-stable', update_available: false, releases: ['v4.1.0-beta.2', 'v3.0.1-stable'] } });
       if (url.pathname === '/api/v2/system/tls') return route.fulfill({ json: { installed: true, valid: true, mode: 'pem', subject: 'CN=wansim.test', issuer: 'CN=WAN_SIM CA', expires_at: 'Dec 31 23:59:59 2027 GMT' } });
       if (url.pathname === '/api/v2/preferences/appearance') return route.fulfill({ json: { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Laboratorio seguro', brand_image: '' } });
       const localPath = url.pathname === '/' ? path.join(dist, 'index.html') : path.join(dist, url.pathname);
@@ -70,6 +70,9 @@ async function main() {
     await page.getByRole('heading', { name: 'Personalización' }).waitFor();
     await page.getByText('RYUZ WAN SIM - Panel de Control', { exact: true }).first().waitFor();
     await page.screenshot({ path: 'test-results/v4-appearance-desktop.png', fullPage: true });
+    await page.getByRole('button', { name: /Telegram/ }).click();
+    await page.getByText('Polling automático', { exact: true }).waitFor();
+    await page.getByText('Ubuntu NOC', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Operación/ }).click();
     await page.getByText('APPLIED', { exact: true }).waitFor();
     await page.getByText('14.75 Mbps actuales', { exact: true }).waitFor();

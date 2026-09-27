@@ -3,8 +3,27 @@ name: WAN_SIM Linux integration matrix
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    paths:
+      - "WANsim2.sh"
+      - "install-v2.sh"
+      - "installer/**"
+      - "lib/**"
+      - "packaging/**"
+      - "v2/integration/**"
+      - "v2/backend/wansim_v2/agent_client.py"
+      - "v2/backend/wansim_v2/agent_server.py"
+      - "v2/backend/wansim_v2/network.py"
   pull_request:
+    paths:
+      - "WANsim2.sh"
+      - "install-v2.sh"
+      - "installer/**"
+      - "lib/**"
+      - "packaging/**"
+      - "v2/integration/**"
+      - "v2/backend/wansim_v2/agent_client.py"
+      - "v2/backend/wansim_v2/agent_server.py"
+      - "v2/backend/wansim_v2/network.py"
   workflow_dispatch:
 
 permissions:

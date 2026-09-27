@@ -153,6 +153,11 @@ class RecordingTelegramGateway(TelegramGateway):
     def __init__(self) -> None:
         self.messages: list[dict] = []
         self.webhooks: list[dict] = []
+        self.deleted_webhooks: list[str] = []
+        self.answered_callbacks: list[str] = []
+        self.updates: list[dict] = [
+            {"update_id": 1, "message": {"chat": {"id": 1001, "first_name": "Emilio", "type": "private"}, "text": "/start"}},
+        ]
         self.fail_delivery = False
 
     def send_message(self, token: str, chat_id: int, text: str, keyboard=None) -> dict:
@@ -165,13 +170,22 @@ class RecordingTelegramGateway(TelegramGateway):
         self.webhooks.append({"token": token, "url": url, "secret": secret})
         return {"ok": True}
 
+    def delete_webhook(self, token: str) -> dict:
+        self.deleted_webhooks.append(token)
+        return {"ok": True}
+
     def get_me(self, token: str) -> dict:
         return {"ok": True, "response": {"ok": True, "result": {"first_name": "RYUZ NOC", "username": "ryuz_noc_bot"}}}
 
-    def get_updates(self, token: str) -> dict:
-        return {"ok": True, "response": {"ok": True, "result": [
-            {"update_id": 1, "message": {"chat": {"id": 1001, "first_name": "Emilio", "type": "private"}, "text": "/start"}},
-        ]}}
+    def get_updates(self, token: str, offset: int | None = None, timeout: int = 0) -> dict:
+        del token, timeout
+        updates = [item for item in self.updates if offset is None or item.get("update_id", 0) >= offset]
+        return {"ok": True, "response": {"ok": True, "result": updates}}
+
+    def answer_callback(self, token: str, callback_id: str) -> dict:
+        del token
+        self.answered_callbacks.append(callback_id)
+        return {"ok": True}
 
 
 class ApiTests(unittest.TestCase):
@@ -672,6 +686,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(listed.json()[0]["permission"], "read")
         self.assertTrue(listed.json()[0]["webhook_url"].startswith("https://"))
+        polling = client.post(f"/api/v2/telegram/bots/{bot_id}/polling")
+        self.assertEqual(polling.status_code, 200)
+        self.assertEqual(polling.json()["transport"], "polling")
+        self.assertIsNone(client.get("/api/v2/telegram/bots").json()[0]["webhook_url"])
 
     def test_telegram_autodetects_chat_id_and_exposes_professional_menu(self) -> None:
         gateway = RecordingTelegramGateway()
@@ -687,6 +705,26 @@ class ApiTests(unittest.TestCase):
         callbacks = json.dumps(gateway.messages[-1]["keyboard"])
         self.assertIn("menu|interfaces", callbacks)
         self.assertIn("menu|degradation", callbacks)
+
+    def test_telegram_polling_processes_buttons_without_public_webhook(self) -> None:
+        gateway = RecordingTelegramGateway()
+        app = create_app(Path(self.directory.name) / "telegram-polling", NetworkAgent(CommandRunner("dry-run")), gateway, API_KEY)
+        client = TestClient(app, headers=AUTH_HEADERS)
+        created = client.post("/api/v2/telegram/bots", json={
+            "name": "Ubuntu local", "token": "123456:polling-token-for-tests", "allowedChatIds": [1001], "permission": "operate",
+        })
+        self.assertEqual(created.status_code, 201)
+        gateway.updates = [{
+            "update_id": 20,
+            "callback_query": {"id": "callback-20", "data": "menu|status", "message": {"chat": {"id": 1001}}},
+        }]
+
+        self.assertEqual(app.state.telegram.poll_once(), 1)
+        self.assertEqual(gateway.deleted_webhooks, ["123456:polling-token-for-tests"])
+        self.assertEqual(gateway.answered_callbacks, ["callback-20"])
+        self.assertIn("Estado general", gateway.messages[-1]["text"])
+        self.assertEqual(app.state.telegram.poll_once(), 0)
+        self.assertEqual(len(gateway.messages), 1)
 
     def test_plaintext_webhook_secret_is_migrated_to_encryption(self) -> None:
         gateway = RecordingTelegramGateway()

@@ -47,6 +47,15 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     app.state.telegram = telegram
     app.state.auth = auth
 
+    @app.on_event("startup")
+    def start_telegram_polling() -> None:
+        if os.getenv("WANSIM_TELEGRAM_POLLING", "1") != "0":
+            telegram.start_polling()
+
+    @app.on_event("shutdown")
+    def stop_telegram_polling() -> None:
+        telegram.stop_polling()
+
     def bearer_token(request: Request) -> str | None:
         value = request.headers.get("Authorization", "")
         return value[7:].strip() if value.lower().startswith("bearer ") else None
@@ -522,6 +531,18 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         except RuntimeError as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
         audit(request, "telegram.sync", bot_id, {"webhook_url": result.get("webhook_url", "")})
+        return result
+
+    @app.post("/api/v2/telegram/bots/{bot_id}/polling")
+    def enable_telegram_polling(bot_id: str, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        try:
+            result = telegram.enable_polling(bot_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=502, detail=str(error)) from error
+        audit(request, "telegram.polling", bot_id, {"transport": "polling"})
         return result
 
     @app.post("/api/v2/telegram/bots/{bot_id}/webhook")

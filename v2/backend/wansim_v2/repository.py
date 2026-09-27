@@ -319,7 +319,7 @@ class ConfigRepository:
             "allowed_chat_ids": json.loads(row["allowed_chat_ids"]), "permission": row["permission"], "enabled": bool(row["enabled"]),
         }
 
-    def set_telegram_webhook(self, bot_id: str, webhook_url: str) -> TelegramBotRecord | None:
+    def set_telegram_webhook(self, bot_id: str, webhook_url: str | None) -> TelegramBotRecord | None:
         with self.connection() as connection:
             connection.execute("UPDATE telegram_bots SET webhook_url=?, updated_at=? WHERE id=?", (webhook_url, now(), bot_id))
         return self.get_telegram_bot(bot_id)

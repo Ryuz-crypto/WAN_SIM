@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hmac import compare_digest
 from typing import Any
 
 from .models import TelegramPermission
 from .operations import OperationsService
 from .repository import ConfigRepository
+
+LOGGER = logging.getLogger(__name__)
 
 
 class TelegramGateway:
@@ -45,11 +50,31 @@ class TelegramGateway:
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
             return {"ok": False, "error": str(error)}
 
+    def delete_webhook(self, token: str) -> dict:
+        request = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/deleteWebhook",
+            data=json.dumps({"drop_pending_updates": False}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                payload = json.loads(response.read().decode())
+                return {"ok": bool(payload.get("ok")), "response": payload}
+        except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
+            return {"ok": False, "error": str(error)}
+
     def get_me(self, token: str) -> dict:
         return self._get(token, "getMe")
 
-    def get_updates(self, token: str) -> dict:
-        return self._get(token, "getUpdates?limit=100&timeout=0&allowed_updates=%5B%22message%22%2C%22callback_query%22%5D")
+    def get_updates(self, token: str, offset: int | None = None, timeout: int = 0) -> dict:
+        parameters: dict[str, str | int] = {
+            "limit": 100,
+            "timeout": timeout,
+            "allowed_updates": json.dumps(["message", "callback_query"]),
+        }
+        if offset is not None:
+            parameters["offset"] = offset
+        return self._get(token, f"getUpdates?{urllib.parse.urlencode(parameters)}", timeout=max(12, timeout + 5))
 
     def answer_callback(self, token: str, callback_id: str) -> dict:
         request = urllib.request.Request(
@@ -64,9 +89,9 @@ class TelegramGateway:
             return {"ok": False, "error": str(error)}
 
     @staticmethod
-    def _get(token: str, method: str) -> dict:
+    def _get(token: str, method: str, timeout: int = 12) -> dict:
         try:
-            with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{method}", timeout=12) as response:
+            with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{method}", timeout=timeout) as response:
                 payload = json.loads(response.read().decode())
                 return {"ok": bool(payload.get("ok")), "response": payload}
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
@@ -78,13 +103,72 @@ class TelegramService:
     repository: ConfigRepository
     operations: OperationsService
     gateway: TelegramGateway
+    _polling_stop: threading.Event = field(default_factory=threading.Event, init=False, repr=False)
+    _polling_thread: threading.Thread | None = field(default=None, init=False, repr=False)
+    _offsets: dict[str, int] = field(default_factory=dict, init=False, repr=False)
+    _polling_prepared: set[str] = field(default_factory=set, init=False, repr=False)
+    _transport_lock: Any = field(default_factory=threading.RLock, init=False, repr=False)
+
+    def start_polling(self) -> None:
+        """Receive Telegram updates when no public HTTPS webhook is configured."""
+        if self._polling_thread and self._polling_thread.is_alive():
+            return
+        self._polling_stop.clear()
+        self._polling_thread = threading.Thread(target=self._polling_loop, name="wansim-telegram-poller", daemon=True)
+        self._polling_thread.start()
+
+    def stop_polling(self) -> None:
+        self._polling_stop.set()
+        if self._polling_thread and self._polling_thread.is_alive():
+            self._polling_thread.join(timeout=8)
+
+    def _polling_loop(self) -> None:
+        while not self._polling_stop.is_set():
+            try:
+                processed = self.poll_once(timeout=2)
+            except Exception:  # pragma: no cover - defensive boundary for the daemon
+                LOGGER.exception("Telegram polling cycle failed")
+                processed = 0
+            if not processed:
+                self._polling_stop.wait(1)
+
+    def poll_once(self, timeout: int = 0) -> int:
+        processed = 0
+        for record in self.repository.list_telegram_bots():
+            with self._transport_lock:
+                current = self.repository.get_telegram_bot(record.id)
+                if not current or not current.enabled or current.webhook_url:
+                    continue
+                bot = self.repository.get_telegram_bot_secret(record.id)
+                if not bot:
+                    continue
+                if record.id not in self._polling_prepared:
+                    prepared = self.gateway.delete_webhook(bot["token"])
+                    if not prepared.get("ok"):
+                        LOGGER.warning("Could not activate Telegram polling for bot %s: %s", record.id, prepared.get("error", "unknown error"))
+                        continue
+                    self._polling_prepared.add(record.id)
+                response = self.gateway.get_updates(bot["token"], self._offsets.get(record.id), timeout)
+            if not response.get("ok"):
+                LOGGER.warning("Telegram polling failed for bot %s: %s", record.id, response.get("error", "unknown error"))
+                continue
+            for update in response.get("response", {}).get("result", []):
+                update_id = update.get("update_id")
+                if isinstance(update_id, int):
+                    self._offsets[record.id] = max(self._offsets.get(record.id, update_id + 1), update_id + 1)
+                try:
+                    self.process_update(record.id, bot["webhook_secret"], update)
+                except (LookupError, PermissionError, ValueError, RuntimeError) as error:
+                    LOGGER.warning("Telegram update rejected for bot %s: %s", record.id, error)
+                processed += 1
+        return processed
 
     def discover(self, token: str) -> dict:
         identity = self.gateway.get_me(token)
         if not identity.get("ok"):
             raise RuntimeError(identity.get("error", "Telegram rechazó el token."))
         profile = identity.get("response", {}).get("result", {})
-        updates = self.gateway.get_updates(token)
+        updates = self.gateway.get_updates(token, timeout=0)
         if not updates.get("ok"):
             raise RuntimeError(updates.get("error", "No se pudieron consultar las conversaciones del bot."))
         chats: dict[int, dict] = {}
@@ -127,18 +211,33 @@ class TelegramService:
         return result
 
     def synchronize(self, bot_id: str, public_base_url: str) -> dict:
-        bot = self.repository.get_telegram_bot_secret(bot_id)
-        if not bot:
-            raise LookupError("Bot no encontrado.")
-        base = public_base_url.rstrip("/")
-        if not base.startswith("https://"):
-            raise ValueError("La URL pública de Telegram debe usar HTTPS.")
-        webhook_url = f"{base}/api/v2/telegram/bots/{bot_id}/webhook"
-        result = self.gateway.set_webhook(bot["token"], webhook_url, bot["webhook_secret"])
-        if not result.get("ok"):
-            raise RuntimeError(result.get("error", "Telegram rechazó el webhook."))
-        self.repository.set_telegram_webhook(bot_id, webhook_url)
+        with self._transport_lock:
+            bot = self.repository.get_telegram_bot_secret(bot_id)
+            if not bot:
+                raise LookupError("Bot no encontrado.")
+            base = public_base_url.rstrip("/")
+            if not base.startswith("https://"):
+                raise ValueError("La URL pública de Telegram debe usar HTTPS.")
+            webhook_url = f"{base}/api/v2/telegram/bots/{bot_id}/webhook"
+            result = self.gateway.set_webhook(bot["token"], webhook_url, bot["webhook_secret"])
+            if not result.get("ok"):
+                raise RuntimeError(result.get("error", "Telegram rechazó el webhook."))
+            self.repository.set_telegram_webhook(bot_id, webhook_url)
+            self._polling_prepared.discard(bot_id)
         return {"ok": True, "webhook_url": webhook_url}
+
+    def enable_polling(self, bot_id: str) -> dict:
+        with self._transport_lock:
+            bot = self.repository.get_telegram_bot_secret(bot_id)
+            if not bot:
+                raise LookupError("Bot no encontrado.")
+            result = self.gateway.delete_webhook(bot["token"])
+            if not result.get("ok"):
+                raise RuntimeError(result.get("error", "Telegram no permitió desactivar el webhook."))
+            self.repository.set_telegram_webhook(bot_id, None)
+            self._polling_prepared.add(bot_id)
+            self._offsets.pop(bot_id, None)
+        return {"ok": True, "transport": "polling"}
 
     def process_update(self, bot_id: str, provided_secret: str | None, update: dict) -> dict:
         bot = self.repository.get_telegram_bot_secret(bot_id)
@@ -153,9 +252,9 @@ class TelegramService:
         if not isinstance(chat_id, int) or chat_id not in bot["allowed_chat_ids"]:
             raise PermissionError("Chat no autorizado.")
         data = callback.get("data") or ((message.get("text") or "").strip())
-        result = self._dispatch(bot["permission"], data)
         if callback.get("id"):
             self.gateway.answer_callback(bot["token"], str(callback["id"]))
+        result = self._dispatch(bot["permission"], data)
         delivery = self.gateway.send_message(bot["token"], chat_id, result["text"], result.get("keyboard"))
         if not delivery.get("ok"):
             raise RuntimeError(delivery.get("error", "Telegram rechazó la respuesta."))
