@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from collections.abc import Iterator
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .agent_auth import signature
 from .models import CommandAction, TopologyConfig
@@ -144,6 +144,38 @@ def overview() -> dict:
 def netem(payload: dict) -> dict:
     with exclusive_operation():
         return agent.apply_netem(payload["interface"], payload["delay_ms"], payload["jitter_ms"], payload["loss_percent"])
+
+
+@app.get("/v1/captures")
+def captures() -> list[dict]:
+    return agent.list_captures()
+
+
+@app.post("/v1/captures")
+def start_capture(payload: dict) -> dict:
+    with exclusive_operation():
+        return agent.start_capture(payload)
+
+
+@app.post("/v1/captures/{capture_id}/stop")
+def stop_capture(capture_id: str) -> dict:
+    with exclusive_operation():
+        return agent.stop_capture(capture_id)
+
+
+@app.delete("/v1/captures/{capture_id}")
+def delete_capture(capture_id: str) -> dict:
+    with exclusive_operation():
+        return agent.delete_capture(capture_id)
+
+
+@app.get("/v1/captures/{capture_id}/download")
+def download_capture(capture_id: str) -> Response:
+    try:
+        name, content = agent.capture_content(capture_id)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return Response(content, media_type="application/vnd.tcpdump.pcap", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/v1/restart-service")

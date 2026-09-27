@@ -51,6 +51,7 @@ class InstallerStructureTests(unittest.TestCase):
         self.assertIn("managed-files.tar.gz", transaction)
         self.assertIn("iptables-save", transaction)
         self.assertIn("capture_service_state", transaction)
+        self.assertIn("etc/tmpfiles.d/wansim.conf", transaction)
         self.assertIn("ROLLED_BACK", transaction)
 
     def test_admin_cli_exposes_lifecycle_commands(self) -> None:
@@ -80,6 +81,7 @@ class InstallerStructureTests(unittest.TestCase):
         integration = (ROOT / "v2/integration/container-entrypoint.sh").read_text(encoding="utf-8")
         self.assertIn("iproute-tc", packages)
         self.assertIn("iproute-tc", integration)
+        self.assertIn("tcpdump", packages)
 
     def test_release_packaging_has_deb_rpm_checksums_and_attestation(self) -> None:
         builder = (ROOT / "packaging/build-packages.sh").read_text(encoding="utf-8")

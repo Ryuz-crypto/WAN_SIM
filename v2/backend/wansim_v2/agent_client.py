@@ -62,6 +62,27 @@ class RemoteNetworkAgent:
             raise RuntimeError(f"Agente HTTP {response.status_code}: {detail}")
         return response.json()
 
+    def _request_bytes(self, path: str) -> tuple[str, bytes]:
+        timestamp = str(int(time.time()))
+        nonce = secrets.token_hex(16)
+        headers = {
+            "X-WAN-SIM-Timestamp": timestamp,
+            "X-WAN-SIM-Nonce": nonce,
+            "X-WAN-SIM-Signature": signature(self.token, timestamp, nonce, "GET", path, b""),
+        }
+        response = self.client.get(path, headers=headers)
+        if response.is_error:
+            try:
+                detail = response.json().get("detail", response.text)
+            except ValueError:
+                detail = response.text
+            if response.status_code == 404:
+                raise FileNotFoundError(str(detail))
+            raise RuntimeError(f"Agente HTTP {response.status_code}: {detail}")
+        disposition = response.headers.get("content-disposition", "")
+        name = disposition.split('filename="', 1)[-1].rstrip('"') if 'filename="' in disposition else f"{path.rsplit('/', 2)[-2]}.pcap"
+        return name, response.content
+
     @staticmethod
     def _actions(actions: Iterable[CommandAction]) -> list[dict]:
         return [action.model_dump(mode="json") for action in actions]
@@ -112,6 +133,21 @@ class RemoteNetworkAgent:
         return self._request("POST", "/v1/netem", {
             "interface": interface, "delay_ms": delay_ms, "jitter_ms": jitter_ms, "loss_percent": loss_percent,
         })  # type: ignore[return-value]
+
+    def start_capture(self, payload: dict) -> dict:
+        return self._request("POST", "/v1/captures", payload)  # type: ignore[return-value]
+
+    def list_captures(self) -> list[dict]:
+        return self._request("GET", "/v1/captures")  # type: ignore[return-value]
+
+    def stop_capture(self, capture_id: str) -> dict:
+        return self._request("POST", f"/v1/captures/{capture_id}/stop")  # type: ignore[return-value]
+
+    def delete_capture(self, capture_id: str) -> dict:
+        return self._request("DELETE", f"/v1/captures/{capture_id}")  # type: ignore[return-value]
+
+    def capture_content(self, capture_id: str) -> tuple[str, bytes]:
+        return self._request_bytes(f"/v1/captures/{capture_id}/download")
 
     def restart_service(self, service: str) -> dict:
         return self._request("POST", "/v1/restart-service", {"service": service})  # type: ignore[return-value]

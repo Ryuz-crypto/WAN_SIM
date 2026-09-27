@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import re
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Network, ip_interface
+from ipaddress import IPv4Address, IPv4Network, ip_address, ip_interface, ip_network
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -210,12 +213,20 @@ class RecoveryRequest(BaseModel):
     confirmation: str = Field(min_length=8, max_length=160)
 
 
+class ConfigurationPurgeRequest(BaseModel):
+    confirmation: str = Field(min_length=8, max_length=160)
+
+
+class SnapshotDeleteRequest(BaseModel):
+    confirmation: str = Field(min_length=8, max_length=160)
+
+
 class TelegramBotCreate(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    name: str = Field(min_length=1, max_length=80)
+    name: str = Field(default="", max_length=80)
     token: str = Field(min_length=20, max_length=200)
-    allowed_chat_ids: list[int] = Field(min_length=1, max_length=50, alias="allowedChatIds")
+    allowed_chat_ids: list[int] = Field(default_factory=list, max_length=50, alias="allowedChatIds")
     permission: TelegramPermission = TelegramPermission.READ
     webhook_secret: str | None = Field(default=None, min_length=16, max_length=128, alias="webhookSecret")
 
@@ -226,6 +237,10 @@ class TelegramBotUpdate(BaseModel):
     enabled: bool | None = None
     allowed_chat_ids: list[int] | None = Field(default=None, min_length=1, max_length=50, alias="allowedChatIds")
     permission: TelegramPermission | None = None
+
+
+class TelegramDiscoveryRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
 
 
 class TelegramWebhookSyncRequest(BaseModel):
@@ -273,7 +288,58 @@ class AppearanceSettings(BaseModel):
     primary: str = Field(default="#01a982", pattern=r"^#[0-9a-fA-F]{6}$")
     secondary: str = Field(default="#00c8ff", pattern=r"^#[0-9a-fA-F]{6}$")
     header: str = Field(default="#073b4c", pattern=r"^#[0-9a-fA-F]{6}$")
+    background: str = Field(default="#f3f7f8", pattern=r"^#[0-9a-fA-F]{6}$")
+    surface: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    text: str = Field(default="#102f3b", pattern=r"^#[0-9a-fA-F]{6}$")
     icon: Literal["router", "network", "gauge", "workflow"] = "router"
+    font: Literal["system", "humanist", "technical", "mono"] = "system"
+    panel_name: str = Field(default="RYUZ WAN SIM - Panel de Control", min_length=3, max_length=80)
+    login_message: str = Field(default="Administra y observa tu laboratorio WAN de forma segura.", max_length=240)
+    brand_image: str = Field(default="", max_length=750_000)
+
+    @model_validator(mode="after")
+    def validate_brand_image(self) -> "AppearanceSettings":
+        if not self.brand_image:
+            return self
+        match = re.fullmatch(r"data:image/(png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)", self.brand_image)
+        if not match:
+            raise ValueError("La imagen debe ser PNG, JPEG, WebP o SVG codificada en base64.")
+        try:
+            decoded = base64.b64decode(match.group(2), validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ValueError("La imagen de marca no contiene base64 válido.") from error
+        if len(decoded) > 512 * 1024:
+            raise ValueError("La imagen de marca no puede superar 512 KiB.")
+        return self
+
+
+class PacketCaptureRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    interface: str = Field(min_length=1, max_length=15, pattern=r"^[a-zA-Z0-9_.-]+$")
+    filter_mode: Literal["raw", "host", "network", "port", "protocol"] = Field(default="raw", alias="filterMode")
+    host: str = ""
+    network: str = ""
+    port: int | None = Field(default=None, ge=1, le=65535)
+    protocol: Literal["tcp", "udp", "icmp", "arp"] | None = None
+    duration_seconds: int = Field(default=60, ge=5, le=3600, alias="durationSeconds")
+    max_size_mb: int = Field(default=64, ge=1, le=128, alias="maxSizeMb")
+
+    @model_validator(mode="after")
+    def validate_filter(self) -> "PacketCaptureRequest":
+        if self.filter_mode == "host":
+            if not self.host:
+                raise ValueError("El filtro host requiere una dirección IP.")
+            ip_address(self.host)
+        elif self.filter_mode == "network":
+            if not self.network:
+                raise ValueError("El filtro de red requiere un CIDR.")
+            ip_network(self.network, strict=False)
+        elif self.filter_mode == "port" and self.port is None:
+            raise ValueError("El filtro por puerto requiere un puerto TCP/UDP.")
+        elif self.filter_mode == "protocol" and self.protocol is None:
+            raise ValueError("Selecciona un protocolo para la captura.")
+        return self
 
 
 class TlsInstallRequest(BaseModel):

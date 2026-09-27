@@ -165,6 +165,14 @@ class RecordingTelegramGateway(TelegramGateway):
         self.webhooks.append({"token": token, "url": url, "secret": secret})
         return {"ok": True}
 
+    def get_me(self, token: str) -> dict:
+        return {"ok": True, "response": {"ok": True, "result": {"first_name": "RYUZ NOC", "username": "ryuz_noc_bot"}}}
+
+    def get_updates(self, token: str) -> dict:
+        return {"ok": True, "response": {"ok": True, "result": [
+            {"update_id": 1, "message": {"chat": {"id": 1001, "first_name": "Emilio", "type": "private"}, "text": "/start"}},
+        ]}}
+
 
 class ApiTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -460,11 +468,32 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.patch(f"/api/v2/configurations/{created['id']}/visibility", json={"hidden": True}).status_code, 409)
         self.assertEqual(self.client.delete(f"/api/v2/configurations/{created['id']}").status_code, 409)
 
+    def test_referenced_configuration_can_be_purged_with_exact_confirmation(self) -> None:
+        first = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
+        self.client.post(f"/api/v2/configurations/{first['id']}/deploy", json={"apply": True})
+        second_payload = self.nat_payload(lan_mode="vlan")
+        second_payload["config"]["l3"]["links"][0]["baseOctet"] = 40
+        second = self.client.post("/api/v2/configurations", json=second_payload).json()
+        self.client.post(f"/api/v2/configurations/{second['id']}/deploy", json={"apply": True})
+        self.assertEqual(self.client.delete(f"/api/v2/configurations/{first['id']}").status_code, 409)
+        rejected = self.client.post(f"/api/v2/configurations/{first['id']}/purge", json={"confirmation": "incorrecta"})
+        self.assertEqual(rejected.status_code, 409)
+        purged = self.client.post(f"/api/v2/configurations/{first['id']}/purge", json={"confirmation": f"PURGAR {first['id']}"})
+        self.assertEqual(purged.status_code, 200)
+        self.assertGreaterEqual(purged.json()["deployments"], 1)
+        self.assertEqual(self.client.get(f"/api/v2/configurations/{first['id']}").status_code, 404)
+
     def test_appearance_is_persisted_and_tls_upload_is_validated(self) -> None:
-        appearance = {"primary": "#00aa88", "secondary": "#11bbdd", "header": "#123456", "icon": "network"}
+        appearance = {"primary": "#00aa88", "secondary": "#11bbdd", "header": "#123456", "icon": "network", "panel_name": "WAN Lab", "login_message": "Acceso del laboratorio"}
         saved = self.client.put("/api/v2/preferences/appearance", json=appearance)
         self.assertEqual(saved.status_code, 200)
-        self.assertEqual(self.client.get("/api/v2/preferences/appearance").json(), appearance)
+        stored = self.client.get("/api/v2/preferences/appearance").json()
+        for key, value in appearance.items():
+            self.assertEqual(stored[key], value)
+        self.assertEqual(stored["font"], "system")
+        self.assertEqual(TestClient(self.app).get("/api/v2/preferences/appearance").status_code, 200)
+        invalid_image = {**appearance, "brand_image": "data:text/html;base64,PHNjcmlwdD4="}
+        self.assertEqual(self.client.put("/api/v2/preferences/appearance", json=invalid_image).status_code, 422)
         rejected = self.client.post("/api/v2/system/tls", json={
             "mode": "pem-bundle", "certificateData": base64.b64encode(b"test bundle").decode(),
             "confirmation": "incorrecta",
@@ -485,6 +514,23 @@ class ApiTests(unittest.TestCase):
         applied = client.post("/api/v2/operations/interfaces/action", json={"interface": "lan0", "action": "up"})
         self.assertEqual(applied.status_code, 200)
         self.assertIn(["ip", "link", "set", "lan0", "up"], runner.commands)
+
+    def test_packet_capture_lifecycle_uses_structured_host_agent(self) -> None:
+        runner = ManagementRunner()
+        with tempfile.TemporaryDirectory() as capture_dir, patch.dict(os.environ, {"WANSIM_PCAP_DIR": capture_dir}):
+            client = TestClient(create_app(Path(self.directory.name) / "pcap", NetworkAgent(runner), api_key=API_KEY), headers=AUTH_HEADERS)
+            started = client.post("/api/v2/operations/captures", json={
+                "interface": "lan0", "filterMode": "host", "host": "192.0.2.50", "durationSeconds": 30, "maxSizeMb": 16,
+            })
+            self.assertEqual(started.status_code, 202)
+            capture_id = started.json()["id"]
+            command = next(item for item in runner.commands if item[:1] == ["systemd-run"] and "tcpdump" in item)
+            self.assertIn("192.0.2.50", command)
+            self.assertIn("--property=LimitFSIZE=16M", command)
+            self.assertTrue(command[command.index("-w") + 1].endswith(".pcap"))
+            self.assertTrue(client.get("/api/v2/operations/captures").json())
+            self.assertEqual(client.post(f"/api/v2/operations/captures/{capture_id}/stop").status_code, 200)
+            self.assertEqual(client.delete(f"/api/v2/operations/captures/{capture_id}").status_code, 200)
 
     def test_official_v4_update_can_be_checked_and_scheduled(self) -> None:
         runner = ReleaseRunner()
@@ -543,6 +589,18 @@ class ApiTests(unittest.TestCase):
             json={"confirmation": f"RESTAURAR {target['id']}"},
         )
         self.assertEqual(rejected.status_code, 409)
+
+    def test_snapshot_can_be_deleted_with_audited_confirmation(self) -> None:
+        first = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
+        self.client.post(f"/api/v2/configurations/{first['id']}/deploy", json={"apply": True})
+        second_payload = self.nat_payload(lan_mode="vlan")
+        second_payload["config"]["l3"]["links"][0]["baseOctet"] = 50
+        second = self.client.post("/api/v2/configurations", json=second_payload).json()
+        self.client.post(f"/api/v2/configurations/{second['id']}/deploy", json={"apply": True})
+        target = next(item for item in self.client.get("/api/v2/recovery/snapshots").json() if item["configuration_id"] == first["id"])
+        deleted = self.client.request("DELETE", f"/api/v2/recovery/snapshots/{target['id']}", json={"confirmation": f"BORRAR SNAPSHOT {target['id']}"})
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(any(item["id"] == target["id"] for item in self.client.get("/api/v2/recovery/snapshots").json()))
 
     def test_host_backups_require_integrity_and_admin_confirmation(self) -> None:
         with tempfile.TemporaryDirectory() as backup_dir, patch.dict(os.environ, {"WANSIM_BACKUP_DIR": backup_dir}):
@@ -614,6 +672,21 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(listed.json()[0]["permission"], "read")
         self.assertTrue(listed.json()[0]["webhook_url"].startswith("https://"))
+
+    def test_telegram_autodetects_chat_id_and_exposes_professional_menu(self) -> None:
+        gateway = RecordingTelegramGateway()
+        client = TestClient(create_app(Path(self.directory.name) / "telegram-auto", NetworkAgent(CommandRunner("dry-run")), gateway, API_KEY), headers=AUTH_HEADERS)
+        discovery = client.post("/api/v2/telegram/discover", json={"token": "123456:auto-detection-token"})
+        self.assertEqual(discovery.json()["chat_ids"], [1001])
+        created = client.post("/api/v2/telegram/bots", json={"token": "123456:auto-detection-token", "permission": "operate"})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["bot"]["allowed_chat_ids"], [1001])
+        bot_id, secret = created.json()["bot"]["id"], created.json()["webhook_secret"]
+        menu = client.post(f"/api/v2/telegram/bots/{bot_id}/webhook", headers={"X-Telegram-Bot-Api-Secret-Token": secret}, json={"message": {"chat": {"id": 1001}, "text": "/menu"}})
+        self.assertEqual(menu.status_code, 200)
+        callbacks = json.dumps(gateway.messages[-1]["keyboard"])
+        self.assertIn("menu|interfaces", callbacks)
+        self.assertIn("menu|degradation", callbacks)
 
     def test_plaintext_webhook_secret_is_migrated_to_encryption(self) -> None:
         gateway = RecordingTelegramGateway()

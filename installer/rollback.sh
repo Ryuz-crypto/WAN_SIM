@@ -15,6 +15,7 @@ snapshot_managed_files() {
   : > "$list"
   for path in \
     etc/wansim opt/wansim var/lib/wansim var/log/wansim \
+    etc/tmpfiles.d/wansim.conf \
     etc/systemd/system/wansim-agent.service etc/systemd/system/wansim-control-plane.service \
     usr/local/libexec/wansim-compose usr/local/libexec/wansim-agent-ready usr/local/bin/wansim; do
     [[ -e "/$path" ]] && printf '%s\n' "$path" >> "$list"
@@ -60,7 +61,7 @@ restore_service_states() {
 
 remove_partial_installation() {
   rm -rf /etc/wansim /opt/wansim /var/lib/wansim /var/log/wansim /run/wansim
-  rm -f /etc/systemd/system/wansim-agent.service /etc/systemd/system/wansim-control-plane.service \
+  rm -f /etc/systemd/system/wansim-agent.service /etc/systemd/system/wansim-control-plane.service /etc/tmpfiles.d/wansim.conf \
     /usr/local/libexec/wansim-compose /usr/local/libexec/wansim-agent-ready /usr/local/bin/wansim
 }
 

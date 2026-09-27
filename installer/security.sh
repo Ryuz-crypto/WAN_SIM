@@ -80,8 +80,11 @@ prepare_security_and_state() {
   ensure_service_identity
   install -d -m 0750 -o root -g "$WANSIM_SERVICE_GROUP" "$WANSIM_ETC_DIR" "$WANSIM_ETC_DIR/certs"
   install -d -m 0770 -o "$WANSIM_SERVICE_USER" -g "$WANSIM_SERVICE_GROUP" \
-    "$WANSIM_DATA_DIR" "$WANSIM_DATA_DIR/active" "$WANSIM_DATA_DIR/drafts" "$WANSIM_DATA_DIR/snapshots"
+    "$WANSIM_DATA_DIR" "$WANSIM_DATA_DIR/active" "$WANSIM_DATA_DIR/drafts" "$WANSIM_DATA_DIR/snapshots" "$WANSIM_DATA_DIR/captures"
   install -d -m 0750 -o "$WANSIM_SERVICE_USER" -g "$WANSIM_SERVICE_GROUP" "$WANSIM_LOG_DIR"
+  install -d -m 0755 /etc/tmpfiles.d
+  printf 'd %s/captures 0750 root %s 7d -\n' "$WANSIM_DATA_DIR" "$WANSIM_SERVICE_GROUP" > /etc/tmpfiles.d/wansim.conf
+  systemd-tmpfiles --create /etc/tmpfiles.d/wansim.conf
 
   local api_key secret_key agent_token existing
   existing="$(read_existing_env WANSIM_V2_API_KEY)"
@@ -98,6 +101,7 @@ prepare_security_and_state() {
     printf 'WANSIM_V2_AGENT_TOKEN=%s\n' "$(escape_env_value "$agent_token")"
     printf 'WANSIM_V2_AGENT_SOCKET=%s\n' "$(escape_env_value "$WANSIM_RUN_DIR/agent.sock")"
     printf 'WANSIM_V2_DATA_DIR=%s\n' "$(escape_env_value "$WANSIM_DATA_DIR")"
+    printf 'WANSIM_PCAP_DIR=%s\n' "$(escape_env_value "$WANSIM_DATA_DIR/captures")"
     printf 'WANSIM_V2_EXECUTION_MODE=%s\n' "$(escape_env_value "$WANSIM_EXECUTION_MODE")"
     printf 'WANSIM_V2_ALLOW_HOST_APPLY=%s\n' "$(escape_env_value "$([[ "$WANSIM_EXECUTION_MODE" == host ]] && printf 1 || printf 0)")"
     printf 'WANSIM_BIND_ADDRESS=%s\n' "$(escape_env_value "$WANSIM_BIND_ADDRESS")"

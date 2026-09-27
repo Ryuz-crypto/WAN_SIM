@@ -5,12 +5,12 @@ from ipaddress import ip_address
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from . import __version__
 from .auth import AuthService
-from .models import (AppearanceSettings, ConfigurationCreate, ConfigurationRecord, ConfigurationVisibilityRequest, DeploymentRecord, DeploymentRequest, InterfaceActionRequest, NetemRequest,
-                     LoginRequest, PasswordChange, RecoveryRequest, ServiceRestartRequest, TelegramBotCreate,
+from .models import (AppearanceSettings, ConfigurationCreate, ConfigurationPurgeRequest, ConfigurationRecord, ConfigurationVisibilityRequest, DeploymentRecord, DeploymentRequest, InterfaceActionRequest, NetemRequest,
+                     LoginRequest, PacketCaptureRequest, PasswordChange, RecoveryRequest, ServiceRestartRequest, SnapshotDeleteRequest, TelegramBotCreate, TelegramDiscoveryRequest,
                      TelegramBotCreated, TelegramBotRecord, TelegramBotUpdate, TelegramDeliveryRequest,
                      TelegramWebhookSyncRequest, TlsInstallRequest, UpdateApplyRequest, UserCreate, UserRole, UserUpdate)
 from .agent_client import network_agent_from_environment
@@ -66,7 +66,8 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         path = request.url.path
         is_webhook = path.startswith("/api/v2/telegram/bots/") and path.endswith("/webhook")
         is_login = path == "/api/v2/auth/login"
-        if path.startswith("/api/v2/") and not is_webhook and not is_login:
+        is_public_appearance = path == "/api/v2/preferences/appearance" and request.method == "GET"
+        if path.startswith("/api/v2/") and not is_webhook and not is_login and not is_public_appearance:
             if api_guard.valid(request.headers.get("X-WAN-SIM-API-Key")):
                 request.state.identity = {"id": "legacy-api-key", "username": "legacy-api-key", "role": "admin", "auth": "api_key"}
             else:
@@ -174,6 +175,48 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "netem.apply", payload.interface, {"delay_ms": payload.delay_ms, "jitter_ms": payload.jitter_ms, "loss_percent": payload.loss_percent})
         return result
 
+    @app.get("/api/v2/operations/captures")
+    def list_packet_captures(request: Request) -> list[dict]:
+        require_role(request, UserRole.VIEWER)
+        return operations.captures()
+
+    @app.post("/api/v2/operations/captures", status_code=status.HTTP_202_ACCEPTED)
+    def start_packet_capture(payload: PacketCaptureRequest, request: Request) -> dict:
+        require_role(request, UserRole.OPERATOR)
+        result = operations.start_capture(payload.model_dump())
+        if not result.get("ok"):
+            raise HTTPException(status_code=409, detail=result.get("error", "No se pudo iniciar la captura."))
+        audit(request, "pcap.start", result["id"], {"interface": payload.interface, "filter": result.get("filter", "RAW")})
+        return result
+
+    @app.post("/api/v2/operations/captures/{capture_id}/stop")
+    def stop_packet_capture(capture_id: str, request: Request) -> dict:
+        require_role(request, UserRole.OPERATOR)
+        result = operations.stop_capture(capture_id)
+        if not result.get("ok"):
+            raise HTTPException(status_code=404, detail=result.get("error", "Captura no encontrada."))
+        audit(request, "pcap.stop", capture_id)
+        return result
+
+    @app.delete("/api/v2/operations/captures/{capture_id}")
+    def delete_packet_capture(capture_id: str, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        result = operations.delete_capture(capture_id)
+        if not result.get("ok"):
+            raise HTTPException(status_code=404, detail=result.get("error", "Captura no encontrada."))
+        audit(request, "pcap.delete", capture_id)
+        return result
+
+    @app.get("/api/v2/operations/captures/{capture_id}/download")
+    def download_packet_capture(capture_id: str, request: Request) -> Response:
+        require_role(request, UserRole.VIEWER)
+        try:
+            name, content = operations.capture_content(capture_id)
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        audit(request, "pcap.download", capture_id, {"size": len(content)})
+        return Response(content, media_type="application/vnd.tcpdump.pcap", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
     @app.post("/api/v2/operations/services/restart")
     def restart_service(payload: ServiceRestartRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -277,6 +320,21 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "configuration.delete", configuration_id, {"name": current.name})
         return {"ok": True}
 
+    @app.post("/api/v2/configurations/{configuration_id}/purge")
+    def purge_configuration(configuration_id: str, payload: ConfigurationPurgeRequest, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        current = repository.get_configuration(configuration_id)
+        if not current:
+            raise HTTPException(status_code=404, detail="Configuración no encontrada.")
+        if payload.confirmation != f"PURGAR {configuration_id}":
+            raise HTTPException(status_code=409, detail="Escribe la confirmación exacta para borrar configuración, despliegues y snapshots.")
+        try:
+            result = repository.purge_configuration(configuration_id)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        audit(request, "configuration.purge", configuration_id, {"name": current.name, **result})
+        return result
+
     @app.get("/api/v2/configurations/{configuration_id}", response_model=ConfigurationRecord)
     def get_configuration(configuration_id: str) -> ConfigurationRecord:
         configuration = repository.get_configuration(configuration_id)
@@ -346,6 +404,17 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         require_role(request, UserRole.VIEWER)
         return repository.list_snapshots()
 
+    @app.delete("/api/v2/recovery/snapshots/{snapshot_id}")
+    def delete_recovery_snapshot(snapshot_id: str, payload: SnapshotDeleteRequest, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        if payload.confirmation != f"BORRAR SNAPSHOT {snapshot_id}":
+            raise HTTPException(status_code=409, detail="Escribe la confirmación exacta del snapshot.")
+        if not repository.get_snapshot(snapshot_id):
+            raise HTTPException(status_code=404, detail="Snapshot no encontrado.")
+        result = repository.delete_snapshot(snapshot_id)
+        audit(request, "recovery.snapshot_delete", snapshot_id, result)
+        return result
+
     @app.post("/api/v2/recovery/snapshots/{snapshot_id}/restore", response_model=DeploymentRecord)
     def restore_snapshot(snapshot_id: str, payload: RecoveryRequest, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.ADMIN)
@@ -397,10 +466,23 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     def list_telegram_bots() -> list[TelegramBotRecord]:
         return repository.list_telegram_bots()
 
+    @app.post("/api/v2/telegram/discover")
+    def discover_telegram_bot(payload: TelegramDiscoveryRequest, request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        try:
+            result = telegram.discover(payload.token)
+        except (ValueError, RuntimeError) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        audit(request, "telegram.discover", result.get("username", "bot"), {"chat_count": len(result.get("chat_ids", []))})
+        return result
+
     @app.post("/api/v2/telegram/bots", response_model=TelegramBotCreated, status_code=status.HTTP_201_CREATED)
     def create_telegram_bot(payload: TelegramBotCreate, request: Request) -> TelegramBotCreated:
         require_role(request, UserRole.ADMIN)
-        created = telegram.create(payload.name, payload.token, payload.allowed_chat_ids, payload.permission, payload.webhook_secret)
+        try:
+            created = telegram.create(payload.name, payload.token, payload.allowed_chat_ids, payload.permission, payload.webhook_secret)
+        except (ValueError, RuntimeError) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         result = TelegramBotCreated.model_validate(created)
         audit(request, "telegram.create", result.bot.id, {"name": result.bot.name, "permission": result.bot.permission.value})
         return result

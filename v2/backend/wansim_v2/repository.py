@@ -149,6 +149,24 @@ class ConfigRepository:
             result = connection.execute("DELETE FROM configurations WHERE id=? AND state != 'ACTIVE'", (config_id,))
         return result.rowcount == 1
 
+    def purge_configuration(self, config_id: str) -> dict:
+        """Remove an inactive configuration and its recovery history atomically."""
+        with self.connection() as connection:
+            current = connection.execute("SELECT state FROM configurations WHERE id=?", (config_id,)).fetchone()
+            if not current:
+                return {"ok": False, "deployments": 0, "snapshots": 0}
+            if current["state"] == "ACTIVE":
+                raise ValueError("La configuración activa no puede purgarse.")
+            deployments = connection.execute("SELECT COUNT(*) FROM deployments WHERE configuration_id=?", (config_id,)).fetchone()[0]
+            snapshots = connection.execute("SELECT COUNT(*) FROM snapshots WHERE configuration_id=?", (config_id,)).fetchone()[0]
+            snapshot_ids = [row["id"] for row in connection.execute("SELECT id FROM snapshots WHERE configuration_id=?", (config_id,))]
+            for snapshot_id in snapshot_ids:
+                connection.execute("UPDATE deployments SET snapshot_id=NULL WHERE snapshot_id=?", (snapshot_id,))
+            connection.execute("DELETE FROM deployments WHERE configuration_id=?", (config_id,))
+            connection.execute("DELETE FROM snapshots WHERE configuration_id=?", (config_id,))
+            result = connection.execute("DELETE FROM configurations WHERE id=?", (config_id,))
+        return {"ok": result.rowcount == 1, "deployments": int(deployments), "snapshots": int(snapshots)}
+
     def _to_configuration(self, row: sqlite3.Row) -> ConfigurationRecord:
         return ConfigurationRecord(
             id=row["id"], name=row["name"], state=row["state"],
@@ -198,6 +216,14 @@ class ConfigRepository:
                 "integrity": self.snapshot_integrity(item), "topology": topology,
             })
         return output
+
+    def delete_snapshot(self, snapshot_id: str) -> dict:
+        """Detach a recovery point from history before deleting its payload."""
+        with self.connection() as connection:
+            references = connection.execute("SELECT COUNT(*) FROM deployments WHERE snapshot_id=?", (snapshot_id,)).fetchone()[0]
+            connection.execute("UPDATE deployments SET snapshot_id=NULL WHERE snapshot_id=?", (snapshot_id,))
+            result = connection.execute("DELETE FROM snapshots WHERE id=?", (snapshot_id,))
+        return {"ok": result.rowcount == 1, "detached_deployments": int(references)}
 
     def create_deployment(self, configuration_id: str, snapshot_id: str | None, plan: list[dict]) -> DeploymentRecord:
         deployment_id, timestamp = str(uuid4()), now()

@@ -58,6 +58,21 @@ class OperationsService:
     def install_tls(self, payload: dict) -> dict:
         return self.agent.install_tls(payload)
 
+    def start_capture(self, payload: dict) -> dict:
+        return self.agent.start_capture(payload)
+
+    def captures(self) -> list[dict]:
+        return self.agent.list_captures()
+
+    def stop_capture(self, capture_id: str) -> dict:
+        return self.agent.stop_capture(capture_id)
+
+    def delete_capture(self, capture_id: str) -> dict:
+        return self.agent.delete_capture(capture_id)
+
+    def capture_content(self, capture_id: str) -> tuple[str, bytes]:
+        return self.agent.capture_content(capture_id)
+
     def doctor(self) -> dict:
         checks: list[dict] = []
 

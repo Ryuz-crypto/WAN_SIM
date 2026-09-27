@@ -10,9 +10,10 @@ import subprocess
 import tempfile
 from hashlib import sha256
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
+from uuid import uuid4
 
 from . import __version__
 from .models import CommandAction, LanMode, Topology, TopologyConfig, WanAddressing
@@ -67,6 +68,7 @@ class NetworkAgent:
 
     def __init__(self, runner: CommandRunner | None = None):
         self.runner = runner or CommandRunner()
+        self._dry_run_captures: dict[str, dict] = {}
 
     @property
     def execution_mode(self) -> str:
@@ -807,6 +809,146 @@ class NetworkAgent:
             "services": self.service_statuses(),
             "leases": self.dhcp_leases(),
         }
+
+    def start_capture(self, payload: dict) -> dict:
+        interface = str(payload["interface"])
+        if interface not in {item["name"] for item in self.interfaces()}:
+            return {"ok": False, "error": "La interfaz seleccionada no existe."}
+        capture_id = f"pcap-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{uuid4().hex[:8]}"
+        duration = int(payload.get("duration_seconds", 60))
+        max_size = int(payload.get("max_size_mb", 64))
+        expression = self._capture_filter(payload)
+        unit = f"wansim-{capture_id}"
+        root = self._capture_root()
+        file_path = root / f"{capture_id}.pcap"
+        metadata = {
+            "id": capture_id, "interface": interface, "filter_mode": payload.get("filter_mode", "raw"),
+            "filter": " ".join(expression) or "RAW", "duration_seconds": duration, "max_size_mb": max_size,
+            "created_at": datetime.now(timezone.utc).isoformat(), "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
+            "unit": unit, "file_name": file_path.name,
+        }
+        if self.runner.mode != "host":
+            self._dry_run_captures[capture_id] = {**metadata, "status": "simulated", "size": 0}
+            return {"ok": True, **self._dry_run_captures[capture_id]}
+        try:
+            root.mkdir(parents=True, exist_ok=True, mode=0o750)
+            (root / f"{capture_id}.json").write_text(json.dumps(metadata, sort_keys=True), encoding="utf-8")
+        except OSError as error:
+            return {"ok": False, "error": f"No se pudo preparar el almacenamiento PCAP: {error}"}
+        command = [
+            "systemd-run", f"--unit={unit}", "--collect", "--property=Type=exec",
+            f"--property=RuntimeMaxSec={duration}", f"--property=LimitFSIZE={max_size}M", "--property=Nice=10",
+            "tcpdump", "-i", interface, "-nn", "-s", "0", "-U", "-w", str(file_path),
+            *expression,
+        ]
+        result = self.runner.run(command)
+        if not result.ok:
+            (root / f"{capture_id}.json").unlink(missing_ok=True)
+            return {"ok": False, "error": result.output or "No se pudo iniciar tcpdump."}
+        self._purge_expired_captures()
+        return {"ok": True, **metadata, "status": "running", "size": 0}
+
+    def list_captures(self) -> list[dict]:
+        if self.runner.mode != "host":
+            return sorted(self._dry_run_captures.values(), key=lambda item: item["created_at"], reverse=True)
+        self._purge_expired_captures()
+        output: list[dict] = []
+        root = self._capture_root()
+        try:
+            metadata_files = sorted(root.glob("pcap-*.json"), key=lambda item: item.stat().st_mtime, reverse=True)
+        except OSError:
+            return []
+        for metadata_file in metadata_files[:100]:
+            try:
+                item = json.loads(metadata_file.read_text(encoding="utf-8"))
+                pcap = root / item["file_name"]
+                active = self.runner.probe(["systemctl", "is-active", item["unit"]]).ok
+                output.append({**item, "status": "running" if active else "completed", "size": pcap.stat().st_size if pcap.exists() else 0})
+            except (OSError, ValueError, KeyError):
+                continue
+        return output
+
+    def stop_capture(self, capture_id: str) -> dict:
+        item = self._capture_by_id(capture_id)
+        if not item:
+            return {"ok": False, "error": "Captura no encontrada."}
+        if self.runner.mode != "host":
+            item["status"] = "completed"
+            return {"ok": True, "id": capture_id, "status": "completed"}
+        result = self.runner.run(["systemctl", "stop", item["unit"]])
+        return {"ok": result.ok, "id": capture_id, "status": "completed", "output": result.output}
+
+    def delete_capture(self, capture_id: str) -> dict:
+        item = self._capture_by_id(capture_id)
+        if not item:
+            return {"ok": False, "error": "Captura no encontrada."}
+        if self.runner.mode != "host":
+            self._dry_run_captures.pop(capture_id, None)
+            return {"ok": True, "id": capture_id}
+        self.runner.run(["systemctl", "stop", item["unit"]])
+        root = self._capture_root()
+        try:
+            (root / item["file_name"]).unlink(missing_ok=True)
+            (root / f"{capture_id}.json").unlink(missing_ok=True)
+        except OSError as error:
+            return {"ok": False, "error": str(error)}
+        return {"ok": True, "id": capture_id}
+
+    def capture_content(self, capture_id: str) -> tuple[str, bytes]:
+        item = self._capture_by_id(capture_id)
+        if not item:
+            raise FileNotFoundError("Captura no encontrada.")
+        path = self._capture_root() / item["file_name"]
+        if not path.is_file():
+            raise FileNotFoundError("La captura todavía no contiene paquetes.")
+        return path.name, path.read_bytes()
+
+    @staticmethod
+    def _capture_filter(payload: dict) -> list[str]:
+        mode = payload.get("filter_mode", "raw")
+        if mode == "host":
+            return ["host", str(payload["host"])]
+        if mode == "network":
+            return ["net", str(payload["network"])]
+        if mode == "port":
+            return ["port", str(payload["port"])]
+        if mode == "protocol":
+            return [str(payload["protocol"])]
+        return []
+
+    @staticmethod
+    def _capture_root() -> Path:
+        return Path(os.getenv("WANSIM_PCAP_DIR", "/var/lib/wansim/captures"))
+
+    def _capture_by_id(self, capture_id: str) -> dict | None:
+        if not re.fullmatch(r"pcap-[0-9TZ]{16}-[a-f0-9]{8}", capture_id):
+            return None
+        if self.runner.mode != "host":
+            return self._dry_run_captures.get(capture_id)
+        path = self._capture_root() / f"{capture_id}.json"
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def _purge_expired_captures(self) -> None:
+        root = self._capture_root()
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        try:
+            metadata_files = list(root.glob("pcap-*.json"))
+        except OSError:
+            return
+        for metadata_file in metadata_files:
+            try:
+                item = json.loads(metadata_file.read_text(encoding="utf-8"))
+                created = datetime.fromisoformat(item["created_at"])
+                if created >= cutoff:
+                    continue
+                self.runner.run(["systemctl", "stop", item["unit"]])
+                (root / item["file_name"]).unlink(missing_ok=True)
+                metadata_file.unlink(missing_ok=True)
+            except (OSError, ValueError, KeyError):
+                continue
 
     def backup_catalog(self) -> list[dict]:
         root = Path(os.getenv("WANSIM_BACKUP_DIR", "/var/backups/wansim"))

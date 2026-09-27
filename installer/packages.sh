@@ -7,11 +7,11 @@ install_base_packages() {
     apt-get update -y
     apt-get install -y --no-install-recommends \
       ca-certificates curl git jq openssl python3 python3-pip python3-venv \
-      iproute2 iptables nftables isc-dhcp-client isc-dhcp-server util-linux
+      iproute2 iptables nftables isc-dhcp-client isc-dhcp-server tcpdump util-linux
   else
     local -a packages=(
       ca-certificates git jq openssl python3 python3-pip
-      iproute iproute-tc iptables nftables dhcp-client dhcp-server util-linux dnf-plugins-core
+      iproute iproute-tc iptables nftables dhcp-client dhcp-server tcpdump util-linux dnf-plugins-core
     )
     if ! command_exists curl; then
       packages+=(curl)
