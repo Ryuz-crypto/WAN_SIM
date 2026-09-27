@@ -15,9 +15,10 @@ async function main() {
     await page.route('http://wansim-admin.test/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.0.0-beta.3', execution_mode: 'dry-run' } });
+      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.1.0-beta.1', execution_mode: 'dry-run' } });
       if (url.pathname === '/api/v2/auth/me') return route.fulfill({ json: { id: 'legacy-api-key', username: 'bootstrap-admin', role: 'admin', auth: 'api_key' } });
       if (url.pathname === '/api/v2/operations/overview') return route.fulfill({ json: { execution_mode: 'dry-run', active_configuration: null, deployments: [], leases: [], services: [], interfaces: [{ name: 'ens192', mac: '00:50:56:00:00:02', state: 'UP', ips: [], rx_bytes: 1000, tx_bytes: 2000, rx_mbps: 10.25, tx_mbps: 4.5, total_mbps: 14.75, is_management: false, netem: { active: true, delay_ms: 40, jitter_ms: 5, loss_percent: 1 } }] } });
+      if (url.pathname === '/api/v2/operations/captures') return route.fulfill({ json: [] });
       if (url.pathname === '/api/v2/deployments') return route.fulfill({ json: [] });
       if (url.pathname === '/api/v2/telegram/bots') return route.fulfill({ json: [] });
       if (url.pathname === '/api/v2/configurations') return route.fulfill({ json: [{ id: 'config-active', name: 'Laboratorio activo', state: 'ACTIVE', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens160', output: 'ens192' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { id: 'config-draft', name: 'Borrador de sucursal', state: 'DRAFT', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens224', output: 'ens256' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
@@ -26,9 +27,9 @@ async function main() {
       if (url.pathname === '/api/v2/operations/doctor') return route.fulfill({ json: { generated_at: new Date().toISOString(), status: 'warning', summary: { ok: 2, warning: 1, error: 0 }, checks: [{ component: 'database', status: 'ok', title: 'Integridad SQLite', detail: 'ok', remediation: '', restart_service: '' }, { component: 'telegram', status: 'warning', title: 'Bots de Telegram', detail: '1 sin webhook.', remediation: 'Sincroniza el bot.', restart_service: '' }] } });
       if (url.pathname === '/api/v2/audit/events') return route.fulfill({ json: [{ id: 'audit-1', actor: 'bootstrap-admin', role: 'admin', action: 'recovery.restore', target: 'snapshot-0001', detail: {}, created_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/auth/users') return route.fulfill({ json: [{ id: 'user-1', username: 'bootstrap-admin', role: 'admin', enabled: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
-      if (url.pathname === '/api/v2/system/releases') return route.fulfill({ json: { ok: true, current: '4.0.0-beta.3', latest: 'v4.0.0-beta.3', latest_stable: 'v3.0.1-stable', update_available: false, releases: ['v4.0.0-beta.3', 'v3.0.1-stable'] } });
+      if (url.pathname === '/api/v2/system/releases') return route.fulfill({ json: { ok: true, current: '4.1.0-beta.1', latest: 'v4.1.0-beta.1', latest_stable: 'v3.0.1-stable', update_available: false, releases: ['v4.1.0-beta.1', 'v3.0.1-stable'] } });
       if (url.pathname === '/api/v2/system/tls') return route.fulfill({ json: { installed: true, valid: true, mode: 'pem', subject: 'CN=wansim.test', issuer: 'CN=WAN_SIM CA', expires_at: 'Dec 31 23:59:59 2027 GMT' } });
-      if (url.pathname === '/api/v2/preferences/appearance') return route.fulfill({ json: { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', icon: 'router' } });
+      if (url.pathname === '/api/v2/preferences/appearance') return route.fulfill({ json: { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Laboratorio seguro', brand_image: '' } });
       const localPath = url.pathname === '/' ? path.join(dist, 'index.html') : path.join(dist, url.pathname);
       if (fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
         const extension = path.extname(localPath);
@@ -73,6 +74,14 @@ async function main() {
     await page.getByText('APPLIED', { exact: true }).waitFor();
     await page.getByText('14.75 Mbps actuales', { exact: true }).waitFor();
     await page.getByLabel('Acción para ens192').waitFor();
+    await page.getByRole('button', { name: /Tiempo real/ }).click();
+    await page.getByRole('heading', { name: 'Telemetría en tiempo real' }).waitFor();
+    await page.getByText('Enlaces degradados', { exact: true }).first().waitFor();
+    await page.screenshot({ path: 'test-results/v4-realtime-desktop.png', fullPage: true });
+    await page.getByRole('button', { name: /PCAP/ }).click();
+    await page.getByRole('heading', { name: 'Nueva captura PCAP' }).waitFor();
+    await page.getByText('Retención: 7 días', { exact: true }).waitFor();
+    await page.screenshot({ path: 'test-results/v4-pcap-desktop.png', fullPage: true });
     await page.getByRole('button', { name: /Topología/ }).click();
     await page.getByRole('heading', { name: 'Configuración actual' }).waitFor();
     await page.getByText('Laboratorio activo', { exact: true }).first().waitFor();
@@ -85,7 +94,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: 'test-results/v2-admin-mobile.png', fullPage: true });
     assert.deepEqual(errors, []);
-    console.log('ReactUI V4: recovery, TLS, appearance, RBAC and updates passed.');
+    console.log('ReactUI V4.1: recovery, telemetry, PCAP, TLS, appearance, RBAC and updates passed.');
   } finally {
     await browser.close();
   }

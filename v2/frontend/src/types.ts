@@ -64,7 +64,17 @@ export type ReleaseStatus = {
   ok: boolean; current: string; latest?: string; latest_stable?: string; update_available?: boolean
   releases: string[]; error?: string
 }
-export type AppearanceSettings = { primary: string; secondary: string; header: string; icon: 'router' | 'network' | 'gauge' | 'workflow' }
+export type AppearanceSettings = {
+  primary: string; secondary: string; header: string; background: string; surface: string; text: string
+  icon: 'router' | 'network' | 'gauge' | 'workflow'; font: 'system' | 'humanist' | 'technical' | 'mono'
+  panel_name: string; login_message: string; brand_image: string
+}
+export type PacketCapture = {
+  id: string; interface: string; filter_mode: 'raw' | 'host' | 'network' | 'port' | 'protocol'; filter: string
+  duration_seconds: number; max_size_mb: number; created_at: string; expires_at: string
+  status: 'running' | 'completed' | 'simulated'; size: number; file_name: string
+}
+export type TelegramDiscovery = { name: string; username: string; chat_ids: number[]; chats: Array<{ id: number; title: string; type: string }> }
 export type TlsStatus = {
   installed: boolean; valid?: boolean; mode: string; subject?: string; issuer?: string
   expires_at?: string; serial?: string; error?: string

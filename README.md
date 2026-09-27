@@ -1,6 +1,6 @@
 # Ryuz WAN Simulator
 
-[![Versión pública](https://img.shields.io/badge/versi%C3%B3n-v4.0.0--beta.3-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.0.0-beta.3)
+[![Versión pública](https://img.shields.io/badge/versi%C3%B3n-v4.1.0--beta.1-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.1.0-beta.1)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -8,7 +8,7 @@
 
 Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin etiqueta, DHCP, `tc/netem`, HTTPS, Telegram y panel web.
 
-**Versión pública para evaluación:** [`v4.0.0-beta.3`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.0.0-beta.3)
+**Versión pública para evaluación:** [`v4.1.0-beta.1`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.1.0-beta.1)
 
 **Versión estable recomendada:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable)
 
@@ -18,7 +18,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
-| Evaluación pública de las funciones nuevas | `v4.0.0-beta.3` | `sudo ./install-v2.sh install` |
+| Evaluación pública de las funciones nuevas | `v4.1.0-beta.1` | `sudo ./install-v2.sh install` |
 | Producción con FastAPI, ReactUI y rollback | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
@@ -37,7 +37,7 @@ V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada ve
 - Telegram con botones operativos.
 - V2 agrega FastAPI, ReactUI, SQLite, Docker Compose, rollback y CLI administrativo.
 - V3 estable agrega configuración reutilizable, Netem observable, operación de interfaces, auditoría humana, usuarios eliminables y actualización desde ReactUI.
-- V4 Beta 3 agrega gestión de configuraciones, certificados HTTPS, personalización visual y nomenclatura preparada para versiones futuras.
+- V4.1 Beta 1 agrega purga controlada, snapshots administrables, Telegram autodetectado, telemetría en vivo, capturas PCAP y personalización ampliada.
 
 ## Sistemas Soportados
 
@@ -54,7 +54,7 @@ El instalador acepta arquitecturas `x86_64` y `aarch64`; la matriz automática p
 
 Se requiere Linux con `systemd`, acceso a Internet y un usuario con permisos `sudo`.
 
-## Instalar V4.0.0 Beta 3 Pública
+## Instalar V4.1.0 Beta 1 Pública
 
 V4 es pública para evaluación, pero todavía no reemplaza a V3 estable. Conserva acceso por consola durante las pruebas de red.
 
@@ -63,7 +63,7 @@ V4 es pública para evaluación, pero todavía no reemplaza a V3 estable. Conser
 ```bash
 sudo apt-get update
 sudo apt-get install -y git sudo
-git clone --branch v4.0.0-beta.3 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.1.0-beta.1 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -74,7 +74,7 @@ sudo ./install-v2.sh install
 ```bash
 sudo dnf makecache -y
 sudo dnf install -y git sudo
-git clone --branch v4.0.0-beta.3 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.1.0-beta.1 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -84,7 +84,7 @@ Actualizar desde `v3.0.1-stable`:
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v4.0.0-beta.3
+sudo wansim upgrade v4.1.0-beta.1
 sudo wansim doctor
 ```
 
@@ -92,7 +92,7 @@ Si estás en `v3.0.0-stable`, instala primero el puente compatible y después V4
 
 ```bash
 sudo wansim upgrade v3.0.1-stable
-sudo wansim upgrade v4.0.0-beta.3
+sudo wansim upgrade v4.1.0-beta.1
 ```
 
 El regreso conserva los datos y utiliza el respaldo transaccional:
@@ -279,14 +279,15 @@ sudo sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env
 
 En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `admin`, cierra sesión y vuelve a ingresar con usuario y contraseña. Después podrás crear roles `viewer`, `operator` y `admin`.
 
-## Novedades De V4.0.0 Beta 3
+## Novedades De V4.1.0 Beta 1
 
-- Ocultar, recuperar o eliminar configuraciones guardadas con protección de la configuración activa y su historial.
-- Administrar certificados PEM, PEM bundle, PFX/PKCS12 y DER desde el tab HTTPS.
-- Validar vigencia y correspondencia de certificado/clave, respaldar el certificado anterior y recargar el proxy.
-- Personalizar colores e icono del panel manteniendo la atribución `Powered by 200BN · Emilio Abundis`.
-- Nueva identidad visible: `RYUZ WAN SIM - Panel de Control`.
-- Versiones mayores abiertas desde V2 en adelante; la API, el instalador y los workflows aceptan la misma nomenclatura.
+- Eliminar snapshots individualmente y purgar configuraciones inactivas junto con su historial mediante confirmación exacta y auditoría.
+- Autodetectar nombre y Chat ID de Telegram usando únicamente el token después de enviar `/start`.
+- Menú Telegram organizado para estado, interfaces, tráfico y perfiles Netem según permisos.
+- Visualización cada dos segundos del ancho de banda y las interfaces afectadas por latencia, jitter o pérdida.
+- Capturas PCAP sobre interfaces Router o Bridge con filtros RAW, host, red, puerto y protocolo; descarga, detención, borrado y retención máxima de siete días.
+- Personalizar nombre, mensaje de acceso, tipografía, seis colores e imagen del panel; `Powered by 200BN · Emilio Abundis` permanece fijo.
+- Se conservan la gestión HTTPS y la nomenclatura preparada para futuras versiones mayores.
 
 ## Correcciones De V2.0.13 En Ubuntu
 
@@ -331,7 +332,7 @@ La aceptación Vagrant ejecuta instalación, fallo inducido y rollback, reparaci
 
 ## Documentación
 
-- [V4 Beta 3 pública](docs/V4_BETA3.md)
+- [V4.1 Beta 1 pública](docs/V4_1_BETA1.md)
 - [V3 estable](docs/V3_PUBLIC_BETA.md)
 - [Instalador V2](docs/V2_INSTALLER.md)
 - [Operación V2](docs/V2_OPERATIONS.md)

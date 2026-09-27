@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type SetStateAction } from 'react'
 import {
-  ArchiveRestore, Bot, Gauge, GitBranch, KeyRound, LayoutDashboard, LockKeyhole, LogOut, Network, Palette, Play, RefreshCw,
-  Router, Save, ShieldCheck, Stethoscope, UserCog, Workflow,
+  Activity, ArchiveRestore, Bot, FileDown, Gauge, GitBranch, KeyRound, LayoutDashboard, LockKeyhole, LogOut, Network, Palette, Play, RefreshCw,
+  Router, ShieldCheck, Stethoscope, Trash2, UserCog, Workflow,
 } from 'lucide-react'
 import { api, configureApiKey, configureSessionToken } from './api'
 import { AccessControl } from './AccessControl'
@@ -14,13 +14,20 @@ import { OperationsPanel } from './OperationsPanel'
 import { SystemPanel } from './SystemPanel'
 import { TlsPanel } from './TlsPanel'
 import { AppearancePanel } from './AppearancePanel'
-import type { AppearanceSettings, Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot, TelegramPermission } from './types'
+import { CapturePanel } from './CapturePanel'
+import { LiveVisualization } from './LiveVisualization'
+import { TelegramPanel } from './TelegramPanel'
+import type { AppearanceSettings, Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot } from './types'
 
 const emptyLink = (): L3Link => ({ wan: '', lan: '', lanMode: 'vlan', vlans: 1, startVlan: 100, baseOctet: 10, wanMode: 'dhcp', wanCidr: '', wanGateway: '' })
 const initialConfig = (): Config => ({ topology: 'nat', dhcpEnabled: true, l3: { segment: '10.254', links: [emptyLink()] }, bridge: { pairs: [{ input: '', output: '' }] } })
 const editableConfig = (value: Config): Config => ({ ...initialConfig(), ...structuredClone(value), l3: value.l3 ?? initialConfig().l3, bridge: value.bridge ?? initialConfig().bridge })
-const defaultAppearance: AppearanceSettings = { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', icon: 'router' }
+const defaultAppearance: AppearanceSettings = { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Administra y observa tu laboratorio WAN de forma segura.', brand_image: '' }
 const brandIcons = { router: Router, network: Network, gauge: Gauge, workflow: Workflow }
+const fontStacks = {
+  system: 'Inter, ui-sans-serif, system-ui, sans-serif', humanist: 'Trebuchet MS, Segoe UI, sans-serif',
+  technical: 'Arial, Helvetica, sans-serif', mono: 'Consolas, Liberation Mono, monospace',
+}
 
 function configPayload(config: Config): ConfigPayload {
   const { l3, bridge, ...rest } = config
@@ -35,7 +42,7 @@ function App() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [apiKeyDraft, setApiKeyDraft] = useState('')
-  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system' | 'tls' | 'appearance'>('configure')
+  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'realtime' | 'captures' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system' | 'tls' | 'appearance'>('configure')
   const [config, setConfig] = useState<Config>(initialConfig)
   const [name, setName] = useState('Topología RYUZ WAN SIM 4.0')
   const [configuration, setConfiguration] = useState<Configuration | null>(null)
@@ -47,8 +54,8 @@ function App() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [bots, setBots] = useState<TelegramBot[]>([])
-  const [botForm, setBotForm] = useState({ name: '', token: '', chatIds: '', permission: 'operate' as TelegramPermission })
-  const [telegramBaseUrl, setTelegramBaseUrl] = useState('')
+  const [purgeTarget, setPurgeTarget] = useState<Configuration | null>(null)
+  const [purgeConfirmation, setPurgeConfirmation] = useState('')
   const [confirmDeployment, setConfirmDeployment] = useState(false)
   const [confirmationText, setConfirmationText] = useState('')
   const [managementConfirmationText, setManagementConfirmationText] = useState('')
@@ -129,7 +136,16 @@ function App() {
   const deleteConfiguration = async (item: Configuration) => {
     if (!window.confirm(`Eliminar permanentemente la configuración ${item.name}?`)) return
     try { await api.deleteConfiguration(item.id); setNotice(`Configuración ${item.name} eliminada.`); await refresh() }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo eliminar la configuración.') }
+    catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo eliminar la configuración.'
+      if (message.includes('despliegues o snapshots')) { setPurgeTarget(item); setPurgeConfirmation(''); setNotice('La configuración tiene historial. Confirma la purga si también deseas eliminar sus despliegues y snapshots.') }
+      else setNotice(message)
+    }
+  }
+  const purgeConfiguration = async () => {
+    if (!purgeTarget) return
+    try { const result = await api.purgeConfiguration(purgeTarget.id, purgeConfirmation); setNotice(`Configuración purgada con ${result.deployments} despliegue(s) y ${result.snapshots} snapshot(s).`); setPurgeTarget(null); setPurgeConfirmation(''); await refresh() }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo purgar la configuración.') }
   }
   const createPlan = async () => {
     const missing = config.topology === 'nat'
@@ -186,38 +202,18 @@ function App() {
     catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo ejecutar rollback.') }
     finally { setBusy(false) }
   }
-  const createBot = async () => {
-    const allowed_chat_ids = botForm.chatIds.split(',').map(value => Number(value.trim())).filter(value => Number.isInteger(value))
-    if (!botForm.name || !botForm.token || !allowed_chat_ids.length) { setNotice('Indica nombre, token y al menos un chat ID válido.'); return }
-    setBusy(true)
-    try { const created = await api.createBot({ name: botForm.name, token: botForm.token, allowed_chat_ids, permission: botForm.permission }); setBotForm({ name: '', token: '', chatIds: '', permission: 'operate' }); let message = `Bot creado. Guarda ahora el secreto de webhook: ${created.webhook_secret}`; if (telegramBaseUrl) { try { await api.syncBot(created.bot.id, telegramBaseUrl); message = `Bot y webhook sincronizados. Guarda ahora el secreto: ${created.webhook_secret}` } catch (error) { message = `${message}. No se sincronizó el webhook: ${error instanceof Error ? error.message : 'error desconocido'}` } } setNotice(message); await refresh() }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo crear el bot.') }
-    finally { setBusy(false) }
-  }
-  const updateBot = async (bot: TelegramBot, enabled: boolean) => {
-    try { await api.updateBot(bot.id, { enabled }); setNotice(enabled ? 'Bot habilitado.' : 'Bot deshabilitado.'); await refresh() }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo actualizar el bot.') }
-  }
-  const testBot = async (bot: TelegramBot) => {
-    try { await api.testBot(bot.id, bot.allowed_chat_ids[0]); setNotice(`Prueba enviada a ${bot.name}.`) }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo enviar la prueba.') }
-  }
-  const syncBot = async (bot: TelegramBot) => {
-    if (!telegramBaseUrl) { setNotice('Indica la URL pública HTTPS del API para sincronizar el webhook.'); return }
-    try { await api.syncBot(bot.id, telegramBaseUrl); setNotice(`Webhook sincronizado para ${bot.name}.`); await refresh() }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo sincronizar el webhook.') }
-  }
-
   const BrandIcon = brandIcons[appearance.icon]
-  const themeStyle = { '--green': appearance.primary, '--cyan': appearance.secondary, '--brand-header': appearance.header } as CSSProperties
+  const themeStyle = { '--green': appearance.primary, '--cyan': appearance.secondary, '--brand-header': appearance.header, '--page-bg': appearance.background, '--surface': appearance.surface, '--text': appearance.text, '--app-font': fontStacks[appearance.font] } as CSSProperties
   return <main className="app-shell" style={themeStyle}>
-    <header className="topbar"><div className="brand"><BrandIcon size={28} /><div><strong>RYUZ WAN SIM - Panel de Control</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions">{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '4.0.0-beta.3'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
-    {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
+    <header className="topbar"><div className="brand">{appearance.brand_image ? <img src={appearance.brand_image} alt="Marca del panel" /> : <BrandIcon size={28} />}<div><strong>{appearance.panel_name}</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions">{identity && <span className="identity-badge"><strong>{identity.username}</strong>{identity.role}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '4.1.0-beta.1'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
+    {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><p className="login-message">{appearance.login_message}</p><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
     {authenticated && identity && <>
     <nav className="nav-tabs" aria-label="Navegación principal">
       <button className={tab === 'configure' ? 'selected' : ''} onClick={() => setTab('configure')}><Workflow size={17} />Configurar</button>
       <button className={tab === 'current' ? 'selected' : ''} onClick={() => setTab('current')}><Network size={17} />Topología</button>
       <button className={tab === 'operations' ? 'selected' : ''} onClick={() => setTab('operations')}><LayoutDashboard size={17} />Operación</button>
+      <button className={tab === 'realtime' ? 'selected' : ''} onClick={() => setTab('realtime')}><Activity size={17} />Tiempo real</button>
+      <button className={tab === 'captures' ? 'selected' : ''} onClick={() => setTab('captures')}><FileDown size={17} />PCAP</button>
       <button className={tab === 'recovery' ? 'selected' : ''} onClick={() => setTab('recovery')}><ArchiveRestore size={17} />Recuperación</button>
       <button className={tab === 'doctor' ? 'selected' : ''} onClick={() => setTab('doctor')}><Stethoscope size={17} />Doctor</button>
       <button className={tab === 'telegram' ? 'selected' : ''} onClick={() => setTab('telegram')}><Bot size={17} />Telegram</button>
@@ -244,13 +240,16 @@ function App() {
     {tab === 'access' && <AccessControl identity={identity} onNotice={setNotice} onLogout={logout} />}
 
     {tab === 'operations' && <OperationsPanel overview={overview} canOperate={canOperate} isAdmin={isAdmin} onNotice={setNotice} onRefresh={refresh} />}
+    {tab === 'realtime' && <LiveVisualization overview={overview} onOverview={setOverview} onNotice={setNotice} />}
+    {tab === 'captures' && <CapturePanel interfaces={interfaces} canOperate={canOperate} isAdmin={isAdmin} onNotice={setNotice} />}
 
-    {tab === 'telegram' && <section className="workspace configure-grid">{isAdmin && <section className="panel form-panel"><div className="panel-heading"><div><span className="eyebrow">Canal de operación</span><h1>Bots de Telegram</h1></div><Bot size={23} /></div><label>URL pública HTTPS del API<input value={telegramBaseUrl} placeholder="https://wansim.example.com" onChange={event => setTelegramBaseUrl(event.target.value)} /></label><label>Nombre<input value={botForm.name} placeholder="NOC principal" onChange={event => setBotForm(value => ({ ...value, name: event.target.value }))} /></label><label>Token del bot<input type="password" autoComplete="new-password" value={botForm.token} placeholder="123456:ABC..." onChange={event => setBotForm(value => ({ ...value, token: event.target.value }))} /></label><label>Chat IDs autorizados<input value={botForm.chatIds} placeholder="123456789, 987654321" onChange={event => setBotForm(value => ({ ...value, chatIds: event.target.value }))} /></label><label>Permiso<select value={botForm.permission} onChange={event => setBotForm(value => ({ ...value, permission: event.target.value as TelegramPermission }))}><option value="read">Solo lectura</option><option value="operate">Operación / netem</option><option value="admin">Administración</option></select></label><div className="button-row"><button className="primary-button" disabled={busy} onClick={() => void createBot()}><Save size={17} />Crear bot</button></div></section>}<section className="panel full"><div className="panel-heading"><div><span className="eyebrow">Acceso protegido</span><h2>Inventario de bots</h2></div><ShieldCheck size={22} /></div><div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Token</th><th>Chats</th><th>Rol</th><th>Webhook</th><th>Estado</th><th></th></tr></thead><tbody>{bots.length ? bots.map(bot => <tr key={bot.id}><td><strong>{bot.name}</strong></td><td>{bot.token_hint}</td><td>{bot.allowed_chat_ids.join(', ')}</td><td>{bot.permission}</td><td>{bot.webhook_url ? 'sincronizado' : 'pendiente'}</td><td><span className={bot.enabled ? 'good' : 'muted'}>{bot.enabled ? 'habilitado' : 'deshabilitado'}</span></td><td><div className="button-row">{isAdmin && <button className="secondary-button compact" onClick={() => void syncBot(bot)}>Sincronizar</button>}{canOperate && <button className="secondary-button compact" onClick={() => void testBot(bot)}>Probar</button>}{isAdmin && <button className="secondary-button compact" onClick={() => void updateBot(bot, !bot.enabled)}>{bot.enabled ? 'Deshabilitar' : 'Habilitar'}</button>}</div></td></tr>) : <tr><td colSpan={7} className="empty">Sin bots configurados</td></tr>}</tbody></table></div></section></section>}
+    {tab === 'telegram' && <TelegramPanel bots={bots} isAdmin={isAdmin} canOperate={canOperate} onNotice={setNotice} onRefresh={refresh} />}
 
     {tab === 'audit' && <AuditPanel deployments={deployments} canOperate={canOperate} busy={busy} onRollback={id => void rollback(id)} onNotice={setNotice} />}
     {tab === 'system' && <SystemPanel isAdmin={isAdmin} onNotice={setNotice} />}
     {tab === 'tls' && <TlsPanel onNotice={setNotice} />}
     {tab === 'appearance' && <AppearancePanel value={appearance} onChange={setAppearance} onNotice={setNotice} />}
+    {purgeTarget && <div className="modal-backdrop" role="dialog" aria-modal="true"><section className="modal-panel"><div className="panel-heading"><div><span className="eyebrow">Borrado irreversible</span><h2>Purgar configuración e historial</h2></div><Trash2 size={23} /></div><p>Se eliminarán la configuración <strong>{purgeTarget.name}</strong>, sus despliegues y sus snapshots. La auditoría administrativa permanecerá.</p><code className="confirmation-code">PURGAR {purgeTarget.id}</code><label>Confirmación exacta<input autoFocus value={purgeConfirmation} onChange={event => setPurgeConfirmation(event.target.value)} /></label><div className="button-row"><button className="secondary-button" onClick={() => { setPurgeTarget(null); setPurgeConfirmation('') }}>Cancelar</button><button className="danger-button" disabled={purgeConfirmation !== `PURGAR ${purgeTarget.id}`} onClick={() => void purgeConfiguration()}><Trash2 size={16} />Purgar</button></div></section></div>}
     {confirmDeployment && configuration && <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deployment-confirm-title"><section className="modal-panel"><div className="panel-heading"><div><span className="eyebrow">Modo host</span><h2 id="deployment-confirm-title">Confirmar cambios reales</h2></div><ShieldCheck size={23} /></div><p>Se aplicarán las acciones revisadas al host.</p><code className="confirmation-code">APLICAR {configuration.id}</code><label>Confirmación del cambio<input autoFocus value={confirmationText} onChange={event => setConfirmationText(event.target.value)} /></label>{review?.management_confirmation_phrase && <div className="management-confirmation"><p>La selección incluye la ruta de administración. El sistema hará rollback si ReactUI no confirma conectividad después de aplicar.</p><code className="confirmation-code">{review.management_confirmation_phrase}</code><label>Confirmación de riesgo<input value={managementConfirmationText} onChange={event => setManagementConfirmationText(event.target.value)} /></label></div>}<div className="button-row"><button className="secondary-button" onClick={() => { setConfirmDeployment(false); setConfirmationText(''); setManagementConfirmationText('') }}>Cancelar</button><button className="primary-button" disabled={busy || confirmationText !== `APLICAR ${configuration.id}` || Boolean(review?.management_confirmation_phrase && managementConfirmationText !== review.management_confirmation_phrase)} onClick={() => void deploy(confirmationText, managementConfirmationText)}><Play size={17} />Aplicar cambios</button></div></section></div>}
     </>}
     <footer className="powered-footer">Powered by 200BN · Emilio Abundis</footer>

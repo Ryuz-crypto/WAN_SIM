@@ -14,14 +14,19 @@ function humanEvent(event: AuditEvent) {
     'netem.apply': `Actualizó la degradación de ${event.target}: ${Number(detail.delay_ms ?? 0)} ms de latencia, ${Number(detail.jitter_ms ?? 0)} ms de jitter y ${Number(detail.loss_percent ?? 0)}% de pérdida`,
     'configuration.create': `Guardó la configuración ${String(detail.name ?? event.target)}`, 'configuration.hide': `Ocultó la configuración ${String(detail.name ?? event.target)}`,
     'configuration.show': `Volvió a mostrar la configuración ${String(detail.name ?? event.target)}`, 'configuration.delete': `Eliminó la configuración ${String(detail.name ?? event.target)}`,
+    'configuration.purge': `Purgó una configuración y eliminó ${Number(detail.deployments ?? 0)} despliegue(s) y ${Number(detail.snapshots ?? 0)} snapshot(s)`,
     'deployment.apply': 'Aplicó una configuración de red',
     'deployment.rollback': 'Revirtió un despliegue', 'deployment.confirm': 'Confirmó la conectividad administrativa',
     'recovery.restore': 'Restauró un snapshot de red', 'recovery.last_known_good': 'Recuperó la última configuración funcional',
     'recovery.backup_restore': 'Programó la restauración de un respaldo completo',
+    'recovery.snapshot_delete': `Eliminó un snapshot y lo separó de ${Number(detail.detached_deployments ?? 0)} despliegue(s)`,
+    'pcap.start': `Inició una captura PCAP en ${String(detail.interface ?? event.target)} con filtro ${String(detail.filter ?? 'RAW')}`,
+    'pcap.stop': 'Detuvo una captura PCAP', 'pcap.download': 'Descargó una captura PCAP', 'pcap.delete': 'Eliminó una captura PCAP',
     'service.restart': `Reinició ${event.target}`, 'interface.up': `Activó la interfaz ${event.target}`,
     'interface.down': `Desactivó la interfaz ${event.target}`, 'interface.restart': `Reinició la interfaz ${event.target}`,
     'system.update': `Programó la actualización a ${event.target}`, 'system.tls_install': `Instaló un certificado HTTPS en formato ${event.target}`,
     'appearance.update': 'Actualizó la apariencia del panel',
+    'telegram.discover': `Detectó un bot y ${Number(detail.chat_count ?? 0)} conversación(es) de Telegram`,
   }
   return messages[event.action] ?? event.action.replaceAll('.', ' ')
 }
