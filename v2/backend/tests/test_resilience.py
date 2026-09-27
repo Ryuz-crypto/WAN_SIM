@@ -11,12 +11,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from wansim_v2.models import UpdateApplyRequest
 from wansim_v2.network import CommandRunner, NetworkAgent
 from wansim_v2.operations import OperationsService
 from wansim_v2.repository import ConfigRepository
 
 
 class ResilienceTests(unittest.TestCase):
+    def test_update_model_accepts_future_major_versions(self) -> None:
+        request = UpdateApplyRequest(version="v10.2.3-rc.4", confirmation="ACTUALIZAR v10.2.3-rc.4")
+        self.assertEqual(request.version, "v10.2.3-rc.4")
+
     def test_host_backup_catalog_verifies_checksum_before_restore(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"WANSIM_BACKUP_DIR": directory}):
             archive = Path(directory) / "wansim-2.0.8-prestable.tar.gz"

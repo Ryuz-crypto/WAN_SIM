@@ -1,7 +1,7 @@
 {
   "name": "wansim-reactui",
   "private": true,
-  "version": "3.0.0-stable",
+  "version": "3.0.1-stable",
   "packageManager": "pnpm@9.15.4",
   "type": "module",
   "scripts": {

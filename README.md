@@ -1,6 +1,6 @@
 # Ryuz WAN Simulator
 
-[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v3.0.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v3.0.0-stable)
+[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v3.0.1--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v3.0.1-stable)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -8,7 +8,7 @@
 
 Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin etiqueta, DHCP, `tc/netem`, HTTPS, Telegram y panel web.
 
-**Versión estable recomendada:** [`v3.0.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.0-stable)
+**Versión estable recomendada:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable)
 
 **Versión estable V2:** [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable)
 
@@ -18,7 +18,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
-| Producción con FastAPI, ReactUI y rollback | `v3.0.0-stable` | `sudo ./install-v2.sh install` |
+| Producción con FastAPI, ReactUI y rollback | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
 
@@ -52,7 +52,7 @@ El instalador acepta arquitecturas `x86_64` y `aarch64`; la matriz automática p
 
 Se requiere Linux con `systemd`, acceso a Internet y un usuario con permisos `sudo`.
 
-## Instalar V3.0.0 Stable
+## Instalar V3.0.1 Stable
 
 V3 es la versión estable recomendada. Conserva acceso por consola durante el primer despliegue de red.
 
@@ -61,7 +61,7 @@ V3 es la versión estable recomendada. Conserva acceso por consola durante el pr
 ```bash
 sudo apt-get update
 sudo apt-get install -y git sudo
-git clone --branch v3.0.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
+git clone --branch v3.0.1-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
 cd WAN_SIM-v3
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -72,7 +72,7 @@ sudo ./install-v2.sh install
 ```bash
 sudo dnf makecache -y
 sudo dnf install -y git sudo
-git clone --branch v3.0.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
+git clone --branch v3.0.1-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
 cd WAN_SIM-v3
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -82,7 +82,7 @@ Actualizar desde V2 estable:
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v3.0.0-stable
+sudo wansim upgrade v3.0.1-stable
 sudo wansim doctor
 ```
 
@@ -246,7 +246,7 @@ sudo sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env
 
 En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `admin`, cierra sesión y vuelve a ingresar con usuario y contraseña. Después podrás crear roles `viewer`, `operator` y `admin`.
 
-## Novedades De V3.0.0 Stable
+## Novedades De V3.0.1 Stable
 
 - Eliminar usuarios con protección de la sesión actual y del último administrador.
 - Consultar la topología activa y reutilizar configuraciones guardadas como borradores editables.

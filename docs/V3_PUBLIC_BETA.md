@@ -1,6 +1,6 @@
 # WAN_SIM 3 Stable
 
-`v3.0.0-stable` es la versión estable recomendada. Reutiliza el instalador transaccional de V2 y conserva la base SQLite, los snapshots, certificados y secretos existentes.
+`v3.0.1-stable` es la versión estable recomendada. Conserva el estado existente y corrige la actualización hacia V4 y versiones mayores futuras.
 
 ## Convención De Versiones
 
@@ -13,7 +13,7 @@ No se publicarán etiquetas ambiguas como `latest`, `rev1` o ramas instalables. 
 ## Instalación Nueva
 
 ```bash
-git clone --branch v3.0.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
+git clone --branch v3.0.1-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v3
 cd WAN_SIM-v3
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -23,7 +23,7 @@ sudo ./install-v2.sh install
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v3.0.0-stable
+sudo wansim upgrade v3.0.1-stable
 sudo wansim doctor
 ```
 

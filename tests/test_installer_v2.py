@@ -18,6 +18,11 @@ class InstallerStructureTests(unittest.TestCase):
         self.assertIn(f'__version__ = "{version}"', backend)
         self.assertIn(f"v{version}", readme)
 
+    def test_updater_accepts_future_major_versions(self) -> None:
+        updater = (ROOT / "installer/update.sh").read_text(encoding="utf-8")
+        self.assertIn("([2-9]|[1-9][0-9]+)", updater)
+        self.assertNotIn("^v[23]", updater)
+
     def test_entrypoint_sources_every_required_module(self) -> None:
         entrypoint = (ROOT / "install-v2.sh").read_text(encoding="utf-8")
         expected = {
