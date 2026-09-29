@@ -19,7 +19,7 @@ async function main() {
     await page.route('http://wansim-v2.test/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.2.0-beta.1', execution_mode: 'host' } });
+      if (url.pathname === '/health') return route.fulfill({ json: { ok: true, version: '4.2.0-beta.2', execution_mode: 'host' } });
       if (url.pathname === '/api/v2/preferences/appearance') return route.fulfill({ json: { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Laboratorio seguro', brand_image: '' } });
       if (url.pathname === '/api/v2/auth/me') return route.fulfill({ json: { id: 'legacy-api-key', username: 'legacy-api-key', role: 'admin', auth: 'api_key' } });
       if (url.pathname === '/api/v2/operations/overview') return route.fulfill({ json: {
@@ -55,8 +55,11 @@ async function main() {
     });
 
     await page.goto('http://wansim-v2.test/');
+    const baselineWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     await page.locator('.topology-preview').getByRole('button', { name: 'Vista humana' }).click();
     await page.getByText('Engine / L3', { exact: true }).waitFor();
+    const layout = await page.evaluate(width => ({ baselineWidth: width, innerWidth: window.innerWidth, scrollWidth: document.documentElement.scrollWidth, offenders: [...document.querySelectorAll('*')].map(element => ({ tag: element.tagName, className: String(element.className), text: (element.textContent || '').trim().slice(0, 80), left: Math.ceil(element.getBoundingClientRect().left), right: Math.ceil(element.getBoundingClientRect().right) })).filter(item => item.right > window.innerWidth + 1).sort((left, right) => right.right - left.right).slice(0, 5) }), baselineWidth);
+    assert.ok(layout.scrollWidth <= layout.innerWidth && layout.scrollWidth <= layout.baselineWidth, `Human topology must not create document-level horizontal scrolling: ${JSON.stringify(layout)}`);
     await page.locator('.topology-preview').getByRole('button', { name: 'Vista técnica' }).click();
     await page.getByRole('button', { name: /Revisión/ }).click();
     await page.getByRole('button', { name: 'Revisar cambio' }).click();
