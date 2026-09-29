@@ -61,6 +61,14 @@ const en: Catalog = {
   'Cancelar': 'Cancel', 'Purgar': 'Purge', 'Modo host': 'Host mode', 'Confirmar cambios reales': 'Confirm real changes',
   'Confirmación del cambio': 'Change confirmation', 'Confirmación de riesgo': 'Risk confirmation', 'Aplicar cambios': 'Apply changes',
   'Español': 'Spanish', 'Inglés': 'English', 'Portugués': 'Portuguese', 'Idioma': 'Language',
+  'Vista técnica': 'Technical view', 'Vista humana': 'Human view', 'Vista de topología': 'Topology view',
+  'Tráfico en foco': 'Focused traffic', 'Filtro local de visualización': 'Local visibility filter',
+  'Foco de interfaces': 'Interface focus', 'Al abrir, WAN_SIM muestra las interfaces usadas por la topología activa. Este filtro no cambia el diseño ni el tráfico del host.': 'WAN_SIM initially shows interfaces used by the active topology. This filter does not change the design or host traffic.',
+  'Usar interfaces del diseño': 'Use topology interfaces', 'Mostrar todas': 'Show all', 'Sólo degradadas': 'Degraded only', 'seleccionadas': 'selected',
+  'Disponible': 'Available', 'Fuera del foco': 'Outside focus', 'Selecciona al menos una interfaz para mostrar telemetría.': 'Select at least one interface to show telemetry.',
+  'DEGRADACIÓN ACTIVA': 'ACTIVE DEGRADATION', 'La gráfica corresponde a un enlace bajo Netem.': 'The chart represents a link under Netem.',
+  'Versión recomendable': 'Recommended version', 'Qué cambia o se pierde': 'What changes or is unavailable', 'Retorno seguro': 'Safe return', 'Ventaja de elegirla': 'Why choose it',
+  'RECOMENDADA PARA PRODUCCIÓN': 'RECOMMENDED FOR PRODUCTION', 'VERSIÓN DE EVALUACIÓN / HISTÓRICA': 'EVALUATION / HISTORICAL VERSION',
 }
 
 const pt: Catalog = {
@@ -120,6 +128,14 @@ const pt: Catalog = {
   'Cancelar': 'Cancelar', 'Purgar': 'Purgar', 'Modo host': 'Modo host', 'Confirmar cambios reales': 'Confirmar alterações reais',
   'Confirmación del cambio': 'Confirmação da alteração', 'Confirmación de riesgo': 'Confirmação de risco', 'Aplicar cambios': 'Aplicar alterações',
   'Español': 'Espanhol', 'Inglés': 'Inglês', 'Portugués': 'Português', 'Idioma': 'Idioma',
+  'Vista técnica': 'Visão técnica', 'Vista humana': 'Visão humana', 'Vista de topología': 'Visão da topologia',
+  'Tráfico en foco': 'Tráfego em foco', 'Filtro local de visualización': 'Filtro local de visualização',
+  'Foco de interfaces': 'Foco das interfaces', 'Al abrir, WAN_SIM muestra las interfaces usadas por la topología activa. Este filtro no cambia el diseño ni el tráfico del host.': 'Ao abrir, o WAN_SIM mostra as interfaces usadas pela topologia ativa. Este filtro não altera o desenho nem o tráfego do host.',
+  'Usar interfaces del diseño': 'Usar interfaces do desenho', 'Mostrar todas': 'Mostrar todas', 'Sólo degradadas': 'Somente degradadas', 'seleccionadas': 'selecionadas',
+  'Disponible': 'Disponível', 'Fuera del foco': 'Fora do foco', 'Selecciona al menos una interfaz para mostrar telemetría.': 'Selecione pelo menos uma interface para mostrar a telemetria.',
+  'DEGRADACIÓN ACTIVA': 'DEGRADAÇÃO ATIVA', 'La gráfica corresponde a un enlace bajo Netem.': 'O gráfico corresponde a um link sob Netem.',
+  'Versión recomendable': 'Versão recomendada', 'Qué cambia o se pierde': 'O que muda ou fica indisponível', 'Retorno seguro': 'Retorno seguro', 'Ventaja de elegirla': 'Vantagem de escolhê-la',
+  'RECOMENDADA PARA PRODUCCIÓN': 'RECOMENDADA PARA PRODUÇÃO', 'VERSIÓN DE EVALUACIÓN / HISTÓRICA': 'VERSÃO DE AVALIAÇÃO / HISTÓRICA',
 }
 
 const catalogs: Record<Locale, Catalog> = { es: {}, en, pt }

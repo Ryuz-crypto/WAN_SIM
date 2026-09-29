@@ -1,6 +1,7 @@
 # Ryuz WAN Simulator
 
 [![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v4.1.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.1.0-stable)
+[![Evaluación pública](https://img.shields.io/badge/evaluaci%C3%B3n-v4.2.0--beta.1-f2b900?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.2.0-beta.1)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -11,12 +12,15 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 **Versión estable recomendada:** [`v4.1.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.1.0-stable)
 
+**Versión en evaluación:** [`v4.2.0-beta.1`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.2.0-beta.1). Añade diagramas humanos de topología, foco seleccionable de telemetría y explicación de recomendación, contenido y retorno de cada release. No sustituye el canal estable.
+
 **Versiones estables anteriores:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable), [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
 **Autor:** decameru@outlook.com
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
+| Evaluación de visualización y decisiones de actualización | `v4.2.0-beta.1` | `sudo ./install-v2.sh install` |
 | Producción multilenguaje con FastAPI, ReactUI y rollback | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
 | Estable V3 conservada | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
@@ -37,6 +41,7 @@ V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada ve
 - V2 agrega FastAPI, ReactUI, SQLite, Docker Compose, rollback y CLI administrativo.
 - V3 estable agrega configuración reutilizable, Netem observable, operación de interfaces, auditoría humana, usuarios eliminables y actualización desde ReactUI.
 - V4.1 estable agrega español, inglés y portugués, polling automático de Telegram, purga controlada, telemetría en vivo, PCAP y personalización ampliada.
+- V4.2 Beta 1 agrega diagramas técnicos y humanos alternables, selección de foco para telemetría y una ficha de decisión para cada versión publicada.
 
 ## Sistemas Soportados
 
@@ -100,6 +105,25 @@ El regreso conserva los datos y utiliza el respaldo transaccional:
 
 ```bash
 sudo wansim rollback-version v3.0.1-stable
+```
+
+## Probar V4.2.0 Beta 1
+
+V4.2 Beta 1 es opcional. Conserva configuraciones, bots y respaldos, pero los nuevos flujos visuales pueden cambiar antes de estabilizarse. Para producción continúa con `v4.1.0-stable`.
+
+```bash
+git clone --branch v4.2.0-beta.1 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4-beta
+cd WAN_SIM-v4-beta
+chmod +x install-v2.sh
+sudo ./install-v2.sh install
+```
+
+Para regresar al canal recomendable después de respaldar:
+
+```bash
+sudo wansim backup
+sudo wansim rollback-version v4.1.0-stable
+sudo wansim doctor
 ```
 
 ## Instalar V3.0.1 Stable Recomendada
@@ -292,6 +316,13 @@ En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `a
 - Personalizar nombre, mensaje de acceso, tipografía, seis colores e imagen del panel; `Powered by 200BN · Emilio Abundis` permanece fijo.
 - Se conservan la gestión HTTPS y la nomenclatura preparada para futuras versiones mayores.
 
+## Novedades De V4.2.0 Beta 1
+
+- Alternancia entre la topología técnica y una topología humana con nodos EdgeConnect, interfaces `ensX`, Engine/Bridge o Engine/L3, VLANs e ISP.
+- Telemetría enfocada por defecto en las interfaces de la topología activa, con selector local para incluir, ocultar o concentrarse en enlaces degradados.
+- Indicadores de Netem reforzados dentro de cada gráfica para latencia, jitter y pérdida.
+- Selector de versión que explica cuál es recomendable, qué contiene, qué puede cambiar y cómo volver al canal estable.
+
 ## Correcciones De V2.0.13 En Ubuntu
 
 - Bridge L2 conserva el forwarding IPv4 global que Docker necesita para publicar ReactUI. Ping y SSH podían seguir funcionando mientras la web quedaba inaccesible.
@@ -335,6 +366,7 @@ La aceptación Vagrant ejecuta instalación, fallo inducido y rollback, reparaci
 
 ## Documentación
 
+- [V4.2 Beta 1](docs/V4_2_BETA1.md)
 - [V4.1 estable](docs/V4_STABLE.md)
 - [V3 estable](docs/V3_PUBLIC_BETA.md)
 - [Instalador V2](docs/V2_INSTALLER.md)
