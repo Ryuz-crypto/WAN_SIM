@@ -37,7 +37,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          if [[ "$GITHUB_REF_NAME" =~ -(beta\.[0-9]+|rc\.[0-9]+|prestable)$ ]]; then
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release edit "$GITHUB_REF_NAME" --prerelease
+            else
+              gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --prerelease
+            fi
+          else
+            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+          fi
           gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | while read -r asset; do
             [[ -z "$asset" ]] || gh release delete-asset "$GITHUB_REF_NAME" "$asset" --yes
           done
