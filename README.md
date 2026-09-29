@@ -1,7 +1,6 @@
 # Ryuz WAN Simulator
 
-[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v4.1.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.1.0-stable)
-[![Evaluación pública](https://img.shields.io/badge/evaluaci%C3%B3n-v4.2.0--beta.2-f2b900?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.2.0-beta.2)
+[![Versión estable](https://img.shields.io/badge/versi%C3%B3n-v4.2.0--stable-00b388?style=flat-square)](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v4.2.0-stable)
 [![Plataformas Linux](https://img.shields.io/badge/Linux-Ubuntu%2024.04%2F26.04%20%7C%20Debian%2012%20%7C%20Fedora%2042%20%7C%20Rocky%209-f58220?style=flat-square&logo=linux&logoColor=white)](#sistemas-soportados)
 [![Licencia CC0 1.0](https://img.shields.io/badge/licencia-CC0%201.0-00739d?style=flat-square)](LICENSE)
 [![WAN_SIM checks](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Ryuz-crypto/WAN_SIM/actions/workflows/checks.yml)
@@ -10,9 +9,7 @@
 
 Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin etiqueta, DHCP, `tc/netem`, HTTPS, Telegram y panel web.
 
-**Versión estable recomendada:** [`v4.1.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.1.0-stable)
-
-**Versión en evaluación:** [`v4.2.0-beta.2`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.2.0-beta.2). Corrige la respuesta de la vista humana y conserva diagramas, foco seleccionable de telemetría y explicación de recomendación, contenido y retorno de cada release. No sustituye el canal estable.
+**Versión estable recomendada:** [`v4.2.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.2.0-stable). Incluye diagramas técnicos y humanos responsivos, telemetría enfocada, guía de versiones y el botón oficial de patrocinio.
 
 **Versiones estables anteriores:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable), [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
@@ -20,8 +17,8 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 | Uso | Versión | Instalador |
 | --- | --- | --- |
-| Evaluación de visualización y decisiones de actualización | `v4.2.0-beta.2` | `sudo ./install-v2.sh install` |
-| Producción multilenguaje con FastAPI, ReactUI y rollback | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
+| Producción multilenguaje con FastAPI, ReactUI y rollback | `v4.2.0-stable` | `sudo ./install-v2.sh install` |
+| Estable V4 anterior conservada | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
 | Estable V3 conservada | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
@@ -41,7 +38,7 @@ V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada ve
 - V2 agrega FastAPI, ReactUI, SQLite, Docker Compose, rollback y CLI administrativo.
 - V3 estable agrega configuración reutilizable, Netem observable, operación de interfaces, auditoría humana, usuarios eliminables y actualización desde ReactUI.
 - V4.1 estable agrega español, inglés y portugués, polling automático de Telegram, purga controlada, telemetría en vivo, PCAP y personalización ampliada.
-- V4.2 Beta 1 agrega diagramas técnicos y humanos alternables, selección de foco para telemetría y una ficha de decisión para cada versión publicada.
+- V4.2 estable agrega diagramas técnicos y humanos alternables, selección de foco para telemetría, guía de decisión por versión, patrocinio oficial y respuesta mejorada en pantallas estrechas.
 
 ## Sistemas Soportados
 
@@ -58,16 +55,16 @@ El instalador acepta arquitecturas `x86_64` y `aarch64`; la matriz automática p
 
 Se requiere Linux con `systemd`, acceso a Internet y un usuario con permisos `sudo`.
 
-## Instalar V4.1.0 Stable
+## Instalar V4.2.0 Stable
 
-V4.1 es la versión estable recomendada. Conserva acceso por consola al modificar la topología de administración.
+V4.2 es la versión estable recomendada. Conserva acceso por consola al modificar la topología de administración.
 
 ### Ubuntu Server, Ubuntu Workstation o Debian
 
 ```bash
 sudo apt-get update
 sudo apt-get install -y git sudo
-git clone --branch v4.1.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.2.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
@@ -78,27 +75,27 @@ sudo ./install-v2.sh install
 ```bash
 sudo dnf makecache -y
 sudo dnf install -y git sudo
-git clone --branch v4.1.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
+git clone --branch v4.2.0-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4
 cd WAN_SIM-v4
 chmod +x install-v2.sh
 sudo ./install-v2.sh install
 ```
 
-Actualizar desde `v3.0.1-stable`:
+Actualizar desde `v4.1.0-stable` o `v3.0.1-stable`:
 
 ```bash
 sudo wansim backup
-sudo wansim upgrade v4.1.0-stable
+sudo wansim upgrade v4.2.0-stable
 sudo wansim doctor
 ```
 
-Los mismos tres comandos actualizan directamente cualquier Beta 4.0/4.1 sin volver a registrar bots ni configuraciones.
+Los mismos tres comandos actualizan directamente instalaciones V4 anteriores sin volver a registrar bots ni configuraciones.
 
 Si estás en `v3.0.0-stable`, instala primero el puente compatible y después V4:
 
 ```bash
 sudo wansim upgrade v3.0.1-stable
-sudo wansim upgrade v4.1.0-stable
+sudo wansim upgrade v4.2.0-stable
 ```
 
 El regreso conserva los datos y utiliza el respaldo transaccional:
@@ -107,18 +104,7 @@ El regreso conserva los datos y utiliza el respaldo transaccional:
 sudo wansim rollback-version v3.0.1-stable
 ```
 
-## Probar V4.2.0 Beta 2
-
-V4.2 Beta 2 es opcional. Conserva configuraciones, bots y respaldos, pero los nuevos flujos visuales pueden cambiar antes de estabilizarse. Para producción continúa con `v4.1.0-stable`.
-
-```bash
-git clone --branch v4.2.0-beta.2 --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git WAN_SIM-v4-beta
-cd WAN_SIM-v4-beta
-chmod +x install-v2.sh
-sudo ./install-v2.sh install
-```
-
-Para regresar al canal recomendable después de respaldar:
+Para regresar al estable V4 anterior después de respaldar:
 
 ```bash
 sudo wansim backup
@@ -316,17 +302,14 @@ En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `a
 - Personalizar nombre, mensaje de acceso, tipografía, seis colores e imagen del panel; `Powered by 200BN · Emilio Abundis` permanece fijo.
 - Se conservan la gestión HTTPS y la nomenclatura preparada para futuras versiones mayores.
 
-## Novedades De V4.2.0 Beta 1
+## Novedades De V4.2.0 Stable
 
-- Alternancia entre la topología técnica y una topología humana con nodos EdgeConnect, interfaces `ensX`, Engine/Bridge o Engine/L3, VLANs e ISP.
+- Alternancia entre topología técnica y humana con nodos EdgeConnect, interfaces `ensX`, Engine/Bridge o Engine/L3, VLANs e ISP.
 - Telemetría enfocada por defecto en las interfaces de la topología activa, con selector local para incluir, ocultar o concentrarse en enlaces degradados.
 - Indicadores de Netem reforzados dentro de cada gráfica para latencia, jitter y pérdida.
-- Selector de versión que explica cuál es recomendable, qué contiene, qué puede cambiar y cómo volver al canal estable.
-
-## Novedades De V4.2.0 Beta 2
-
-- La vista humana responde al ancho real del panel: los nodos L3 y Bridge pasan a vertical cuando no caben, sin desplazar toda la página hacia la derecha.
-- Se conserva el desplazamiento interno de pestañas y el comportamiento de escritorio, móvil y paneles estrechos.
+- Selector de versión que explica cuál es recomendable, qué contiene, qué puede cambiar y cómo volver a una versión estable anterior.
+- Vista humana, cabecera, menú y paneles ajustados a pantallas estrechas sin desplazamiento horizontal global. Las pestañas conservan su desplazamiento interno.
+- Botón directo de patrocinio a [GitHub Sponsors](https://github.com/sponsors/Ryuz-crypto) desde el panel Sistema.
 
 ## Correcciones De V2.0.13 En Ubuntu
 
@@ -371,8 +354,7 @@ La aceptación Vagrant ejecuta instalación, fallo inducido y rollback, reparaci
 
 ## Documentación
 
-- [V4.2 Beta 2](docs/V4_2_BETA2.md)
-- [V4.2 Beta 1](docs/V4_2_BETA1.md)
+- [V4.2 estable](docs/V4_2_STABLE.md)
 - [V4.1 estable](docs/V4_STABLE.md)
 - [V3 estable](docs/V3_PUBLIC_BETA.md)
 - [Instalador V2](docs/V2_INSTALLER.md)
