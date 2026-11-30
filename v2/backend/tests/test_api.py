@@ -289,6 +289,29 @@ class ApiTests(unittest.TestCase):
         remembered_expiry = datetime.fromisoformat(remembered["expires_at"])
         self.assertGreater(remembered_expiry - normal_expiry, timedelta(days=20))
 
+    def test_remembered_browser_session_requires_header_and_can_be_revoked(self) -> None:
+        self.client.post("/api/v2/auth/users", json={
+            "username": "browser-user", "password": "browser-password-1234", "role": "operator",
+        })
+        browser = TestClient(self.app, base_url="https://testserver")
+        credentials = {"username": "browser-user", "password": "browser-password-1234"}
+        browser_header = {"X-WAN-SIM-Session": "cookie"}
+        normal = browser.post("/api/v2/auth/login", headers=browser_header, json=credentials)
+        self.assertNotIn("set-cookie", normal.headers)
+
+        login = browser.post("/api/v2/auth/login", headers=browser_header, json={**credentials, "remember": True})
+        self.assertEqual(login.status_code, 200)
+        cookie = login.headers["set-cookie"].lower()
+        for attribute in ("httponly", "secure", "samesite=strict", "expires="):
+            self.assertIn(attribute, cookie)
+        self.assertEqual(browser.get("/api/v2/auth/me").status_code, 401)
+        self.assertEqual(browser.get("/api/v2/auth/me", headers=browser_header).json()["username"], "browser-user")
+
+        self.assertEqual(browser.post("/api/v2/auth/logout", headers=browser_header).status_code, 200)
+        self.assertEqual(browser.get("/api/v2/auth/me", headers=browser_header).status_code, 401)
+        bearer = {"Authorization": f"Bearer {login.json()['token']}"}
+        self.assertEqual(browser.get("/api/v2/auth/me", headers=bearer).status_code, 401)
+
     def test_state_survives_app_restart_with_same_data_dir(self) -> None:
         created = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
         self.client.post(f"/api/v2/configurations/{created['id']}/deploy", json={"apply": True})

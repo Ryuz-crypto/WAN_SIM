@@ -11,8 +11,26 @@ install_systemd_services() {
   atomic_install "$INSTALLER_ROOT/installer/bin/wansim" /usr/local/bin/wansim 0755
   systemctl daemon-reload
   systemctl enable wansim-agent.service wansim-control-plane.service
-  systemctl enable wansim-backup.timer
-  log_ok "Servicios systemd instalados y habilitados (respaldo diario activo)."
+  log_ok "Servicios systemd instalados."
+}
+
+pause_scheduled_backups() {
+  local state deadline=$((SECONDS + 310))
+  [[ -f /etc/systemd/system/wansim-backup.timer ]] || return 0
+  systemctl stop wansim-backup.timer || return
+  # El servicio de respaldo puede estar usando SQLite y haber pausado el plano de control.
+  while :; do
+    state="$(systemctl show --property=ActiveState --value wansim-backup.service)" || return
+    case "$state" in
+      activating|active|deactivating|reloading) ;;
+      *) return 0 ;;
+    esac
+    if (( SECONDS >= deadline )); then
+      log_warn "El respaldo programado sigue en ejecución."
+      return 1
+    fi
+    sleep 1
+  done
 }
 
 install_managed_source() {

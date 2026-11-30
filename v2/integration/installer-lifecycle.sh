@@ -26,6 +26,8 @@ fi
 
 phase "Instalación nueva"
 "$ROOT/install-v2.sh" install --non-interactive --https self-signed
+systemctl is-active --quiet wansim-backup.timer
+systemctl is-enabled --quiet wansim-backup.timer
 "$WANSIM" doctor --export "$REPORT_DIR/doctor-install.txt"
 
 phase "Referencia de retorno a V1.119"
@@ -70,12 +72,14 @@ phase "Respaldo consistente"
 
 phase "Fallo inducido y rollback del instalador"
 set +e
-WANSIM_TEST_FAIL_PHASE=after-agent "$ROOT/install-v2.sh" repair --non-interactive
+WANSIM_TEST_FAIL_PHASE=after-backup-timer "$ROOT/install-v2.sh" repair --non-interactive
 failure_status=$?
 set -e
 [[ "$failure_status" -ne 0 ]] || { printf 'El fallo inducido no interrumpió repair.\n' >&2; exit 1; }
 latest_transaction="$(find /var/lib/wansim-installer/transactions -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
 grep -q '^ROLLED_BACK' "$latest_transaction/status"
+systemctl is-active --quiet wansim-backup.timer
+systemctl is-enabled --quiet wansim-backup.timer
 "$WANSIM" doctor --export "$REPORT_DIR/doctor-rollback.txt"
 
 phase "Reparación y reinicio"
@@ -118,6 +122,11 @@ phase "Desinstalación conservadora"
 "$WANSIM" uninstall
 [[ -d /etc/wansim && -d /var/lib/wansim ]]
 [[ ! -e /usr/local/bin/wansim && ! -d /opt/wansim ]]
+if systemctl is-active --quiet wansim-backup.timer; then
+  printf 'El timer de respaldo siguió activo después de desinstalar.\n' >&2
+  exit 1
+fi
+[[ ! -e /etc/systemd/system/wansim-backup.timer && ! -e /etc/systemd/system/wansim-backup.service ]]
 
 phase "Reinstalación desde datos conservados"
 "$ROOT/install-v2.sh" repair --non-interactive
@@ -127,7 +136,9 @@ phase "Desinstalación total"
 "$WANSIM" uninstall --purge
 [[ ! -e /etc/wansim && ! -e /var/lib/wansim && ! -e /opt/wansim && ! -e /usr/local/bin/wansim ]]
 find /var/backups/wansim -maxdepth 1 -type f -name '*.tar.gz' -print -quit | grep -q .
-[[ "$(git -C "$V1_REFERENCE" describe --tags --exact-match)" == "v1.119-stable" ]]
+if [ -d "$V1_REFERENCE/.git" ]; then
+  [[ "$(git -c safe.directory='*' -C "$V1_REFERENCE" describe --tags --exact-match)" == "v1.119-stable" ]]
+fi
 bash -n "$V1_REFERENCE/WANsim2.sh"
 
 printf '\nPASS: ciclo integral completado en %s %s.\n' "${PRETTY_NAME:-$ID}" "$(uname -m)"

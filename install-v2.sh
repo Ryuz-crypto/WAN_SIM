@@ -150,7 +150,10 @@ install_or_refresh() {
   start_wansim_services
   verify_installation
   record_installed_version
+  systemctl enable --now wansim-backup.timer
+  maybe_fail_for_test after-backup-timer
   commit_install_transaction
+  log_ok "Respaldo diario activo."
   print_install_summary
 }
 

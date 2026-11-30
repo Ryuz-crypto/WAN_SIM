@@ -5,7 +5,11 @@
 # SECCIÓN 5.1: Persistencia de Bridges L2 y estado Netem
 # ------------------------------------------------------
 configure_boot_persistence() {
-    if [ -z "${BRIDGE_PAIRS_CSV:-}" ]; then
+    local bridge_pairs_csv=""
+    if [ "${TOPOLOGY_MODE:-nat}" = "bridge" ]; then
+        bridge_pairs_csv="${BRIDGE_PAIRS_CSV:-}"
+    fi
+    if [ -z "$bridge_pairs_csv" ]; then
         log_message "INFO" "Sin pares Bridge (topología ${TOPOLOGY_MODE:-nat}); la persistencia reaplicará solo el estado tc/netem."
     fi
 
@@ -30,21 +34,17 @@ echo "[$(date '+%F %T')] Iniciando persistencia L2 WAN Simulator" >> "$LOG_FILE"
 
 sleep 8
 
-# Deshacer bridges WAN Simulator previos sin tocar bridges ajenos.
-for br in $(ip -o link show type bridge 2>/dev/null | awk -F': ' '{print $2}' | cut -d'@' -f1 | grep '^br_wan' || true); do
-    echo "[$(date '+%F %T')] Eliminando bridge previo $br" >> "$LOG_FILE"
-    for port in $(bridge link 2>/dev/null | awk -v br="$br" '$0 ~ "master "br {print $2}' | sed 's/://'); do
-        ip link set "$port" nomaster 2>/dev/null || true
-    done
-    ip link set "$br" down 2>/dev/null || true
-    ip link delete "$br" type bridge 2>/dev/null || true
-done
-
 IFS=';' read -r -a PAIRS <<< "$BRIDGE_PAIRS_CSV"
 for pair in "${PAIRS[@]}"; do
     [ -z "$pair" ] && continue
     IFS=':' read -r br in_if out_if <<< "$pair"
     [ -n "${br:-}" ] && [ -n "${in_if:-}" ] && [ -n "${out_if:-}" ] || continue
+
+    # Limitar la limpieza a los bridges incluidos en esta configuración.
+    if [ -n "$(ip -o link show dev "$br" type bridge 2>/dev/null)" ]; then
+        echo "[$(date '+%F %T')] Eliminando bridge previo $br" >> "$LOG_FILE"
+        ip link delete "$br" type bridge
+    fi
 
     echo "[$(date '+%F %T')] Recreando $br entrada=$in_if salida=$out_if" >> "$LOG_FILE"
 
@@ -112,7 +112,7 @@ echo "[$(date '+%F %T')] Persistencia L2 completada" >> "$LOG_FILE"
 exit 0
 PERSIST_EOF
 
-    sudo sed -i "s|__BRIDGE_PAIRS_CSV__|$BRIDGE_PAIRS_CSV|g" "$PERSIST_SCRIPT"
+    sudo sed -i "s|__BRIDGE_PAIRS_CSV__|$bridge_pairs_csv|g" "$PERSIST_SCRIPT"
     sudo sed -i "s|__NETEM_STATE_FILE__|$NETEM_STATE_FILE|g" "$PERSIST_SCRIPT"
     sudo chmod 755 "$PERSIST_SCRIPT"
 

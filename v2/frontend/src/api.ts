@@ -16,12 +16,17 @@ export function configureSessionToken(value: string) {
   if (value) operatorKey = ''
 }
 
+function authHeaders(): Record<string, string> {
+  if (operatorKey) return { 'X-WAN-SIM-API-Key': operatorKey }
+  if (sessionToken) return { Authorization: `Bearer ${sessionToken}` }
+  return { 'X-WAN-SIM-Session': 'cookie' }
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const signal = init?.signal ?? (init?.method ? undefined : AbortSignal.timeout(30000))
   const response = await fetch(url, { signal, headers: {
     'Content-Type': 'application/json',
-    ...(operatorKey ? { 'X-WAN-SIM-API-Key': operatorKey } : {}),
-    ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+    ...authHeaders(),
   }, ...init })
   if (!response.ok) {
     const payload = await response.json().catch(() => ({})) as { detail?: string | Array<{ msg?: string; loc?: Array<string | number> }> }
@@ -39,10 +44,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 async function download(url: string): Promise<void> {
-  const response = await fetch(url, { headers: {
-    ...(operatorKey ? { 'X-WAN-SIM-API-Key': operatorKey } : {}),
-    ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
-  } })
+  const response = await fetch(url, { headers: authHeaders() })
   if (!response.ok) throw new Error((await response.json().catch(() => ({})) as { detail?: string }).detail ?? `HTTP ${response.status}`)
   const blob = await response.blob()
   const disposition = response.headers.get('Content-Disposition') ?? ''
