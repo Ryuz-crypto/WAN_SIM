@@ -21,7 +21,10 @@ jobs:
         run: bash packaging/build-packages.sh
       - name: Verify checksums
         run: cd dist && sha256sum -c SHA256SUMS
+      # Provenance attestations require a public repo (or GHAS); keep them
+      # best-effort so private repos can still publish tagged releases.
       - uses: actions/attest-build-provenance@v3
+        continue-on-error: true
         with:
           subject-path: |
             dist/*.deb
