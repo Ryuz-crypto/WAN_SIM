@@ -4,7 +4,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 async function main() {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'WANsim2.sh'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'dashboard.sh'), 'utf8');
   const html = source.split('REACTUI_STAGE_TEMPLATE=r"""')[1].split('"""')[0];
   const browser = await chromium.launch({ headless: true });
   try {

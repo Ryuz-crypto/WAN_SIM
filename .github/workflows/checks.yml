@@ -31,7 +31,7 @@ jobs:
           python-version: '3.12'
       - name: Bash syntax
         run: |
-          bash -n WANsim2.sh install-v2.sh installer/*.sh installer/bin/*
+          bash -n WANsim2.sh lib/*.sh install-v2.sh installer/*.sh installer/bin/*
           bash -n packaging/*.sh packaging/wansim-install
           bash install-v2.sh --help >/dev/null
           for test in tests/test_installer_*.sh; do bash "$test"; done

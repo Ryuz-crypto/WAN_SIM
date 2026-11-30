@@ -18,6 +18,14 @@ El instalador prepara Docker Engine, Compose, FastAPI, ReactUI, Nginx, SQLite, T
 
 El modo inicial es `dry-run`. El modo host sólo se habilita explícitamente con `--host-apply` en un servidor de laboratorio dedicado.
 
+## Persistencia del estado
+
+Toda la configuración vive en SQLite bajo `WANSIM_V2_DATA_DIR` (`/var/lib/wansim` en la instalación systemd) montado en `/data` del contenedor. Para no perder nada al reiniciar:
+
+- No ejecutes `docker compose down -v` ni elimines el volumen/bind de `/data`: ahí están `state.db`, `secret.key` y `api.key`.
+- Asegura que `WANSIM_DATA_DIR` apunte a almacenamiento persistente (no tmpfs); el panel **Doctor** avisa con `persistence: error` si detecta un sistema de archivos efímero.
+- El instalador habilita `wansim-backup.timer` (respaldo diario consistente en `/var/backups/wansim`); también puedes ejecutar `sudo wansim backup` manualmente antes de actualizar.
+
 ## Operación Manual De Emergencia
 
 Los servicios normales se administran con `systemd`:

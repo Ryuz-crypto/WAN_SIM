@@ -1,0 +1,14 @@
+[Unit]
+Description=WAN_SIM respaldo consistente del estado (configuracion y datos)
+After=wansim-control-plane.service wansim-agent.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/wansim/wansim.env
+ExecStart=/usr/local/bin/wansim backup
+StandardOutput=append:/var/log/wansim/backup.log
+StandardError=append:/var/log/wansim/backup.log
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

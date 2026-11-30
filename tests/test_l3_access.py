@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, mock_open, patch
 
 
-SOURCE = (Path(__file__).resolve().parents[1] / 'WANsim2.sh').read_text(encoding='utf-8')
+SOURCE = (Path(__file__).resolve().parents[1] / 'lib' / 'dashboard.sh').read_text(encoding='utf-8')
 DASHBOARD = SOURCE.split("cat > \"$WANSIM_DASHBOARD\" <<'EOF'\n", 1)[1].split('\nEOF\n', 1)[0]
 TREE = ast.parse(DASHBOARD)
 

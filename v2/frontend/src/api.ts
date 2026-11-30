@@ -53,7 +53,7 @@ async function download(url: string): Promise<void> {
 
 export const api = {
   health: () => request<{ ok: boolean; version: string; execution_mode: string; users_configured: boolean }>('/health'),
-  login: (username: string, password: string) => request<{ token: string; expires_at: string; user: User }>('/api/v2/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string, remember = false) => request<{ token: string; expires_at: string; remember: boolean; user: User }>('/api/v2/auth/login', { method: 'POST', body: JSON.stringify({ username, password, remember }) }),
   logout: () => request<{ ok: boolean }>('/api/v2/auth/logout', { method: 'POST' }),
   me: () => request<Identity>('/api/v2/auth/me'),
   users: () => request<User[]>('/api/v2/auth/users'),

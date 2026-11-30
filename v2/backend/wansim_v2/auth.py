@@ -13,15 +13,17 @@ class AuthService:
     def __init__(self, repository: ConfigRepository):
         self.repository = repository
         self.session_hours = max(1, min(168, int(os.getenv("WANSIM_V2_SESSION_HOURS", "12"))))
+        self.remember_hours = max(1, min(8760, int(os.getenv("WANSIM_V2_REMEMBER_HOURS", "720"))))
 
-    def login(self, username: str, password: str) -> dict:
+    def login(self, username: str, password: str, remember: bool = False) -> dict:
         user = self.repository.get_user_by_username(username)
         if not user or not user["enabled"] or not password_valid(password, user["password_hash"]):
             raise PermissionError("Usuario o contraseña incorrectos.")
         token = secrets.token_urlsafe(48)
-        expires = datetime.now(timezone.utc) + timedelta(hours=self.session_hours)
+        hours = self.remember_hours if remember else self.session_hours
+        expires = datetime.now(timezone.utc) + timedelta(hours=hours)
         self.repository.create_session(user["id"], token_hash(token), expires.isoformat())
-        return {"token": token, "expires_at": expires.isoformat(), "user": self.repository.public_user(user)}
+        return {"token": token, "expires_at": expires.isoformat(), "remember": remember, "user": self.repository.public_user(user)}
 
     def identity(self, token: str | None) -> dict | None:
         if not token:

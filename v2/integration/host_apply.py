@@ -166,10 +166,15 @@ def main() -> None:
             assert bridge_deployment.status == "APPLIED", bridge_deployment
             assert exists("br_wan1") and exists("br_wan2"), "No se crearon los bridges L2"
             assert output("sysctl", "-n", "net.ipv4.ip_forward") == "1", "Bridge desactivó el forwarding requerido por Docker"
+            for bridge in ("br_wan1", "br_wan2"):
+                details = json.loads(output("ip", "-j", "-d", "link", "show", bridge))[0]
+                stp_state = ((details.get("linkinfo") or {}).get("info_data") or {}).get("stp_state")
+                assert stp_state == 1, f"STP no quedó activo en {bridge}: {stp_state}"
             report["checks"]["bridge"] = {
                 "status": bridge_deployment.status,
                 "pairs": 2,
                 "docker_forwarding_preserved": True,
+                "stp_enabled": True,
                 "management_guard_confirmed": management_guard,
             }
 

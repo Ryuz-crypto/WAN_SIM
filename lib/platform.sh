@@ -24,3 +24,100 @@ wansim_require_command() {
         return 1
     }
 }
+
+detect_platform() {
+    if [ -f /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        case "${ID_LIKE:-$ID}" in
+            *debian*|*ubuntu*)
+                OS_FAMILY="debian"
+                ;;
+            *rhel*|*fedora*|*centos*|*rocky*)
+                OS_FAMILY="rhel"
+                ;;
+            *)
+                OS_FAMILY="${ID:-unknown}"
+                ;;
+        esac
+    fi
+
+    if command -v apt-get >/dev/null 2>&1; then
+        PKG_MANAGER="apt"
+        OS_FAMILY="debian"
+        DHCP_SERVICE="isc-dhcp-server"
+        DHCP_DEFAULT_FILE="/etc/default/isc-dhcp-server"
+        IPTABLES_SAVE_FILE="/etc/iptables/rules.v4"
+    elif command -v dnf >/dev/null 2>&1; then
+        PKG_MANAGER="dnf"
+        [ -z "$OS_FAMILY" ] && OS_FAMILY="rhel"
+        DHCP_SERVICE="dhcpd"
+        DHCP_DEFAULT_FILE="/etc/sysconfig/dhcpd"
+        IPTABLES_SAVE_FILE="/etc/sysconfig/iptables"
+    elif command -v yum >/dev/null 2>&1; then
+        PKG_MANAGER="yum"
+        [ -z "$OS_FAMILY" ] && OS_FAMILY="rhel"
+        DHCP_SERVICE="dhcpd"
+        DHCP_DEFAULT_FILE="/etc/sysconfig/dhcpd"
+        IPTABLES_SAVE_FILE="/etc/sysconfig/iptables"
+    else
+        log_message "ERROR" "No se encontró apt-get, dnf ni yum."
+        echo "${COLOR_ERROR}Sistema no soportado: se requiere apt-get, dnf o yum.${COLOR_RESET}"
+        exit 1
+    fi
+
+    log_message "OK" "Plataforma detectada: familia=$OS_FAMILY gestor=$PKG_MANAGER dhcp=$DHCP_SERVICE"
+}
+pkg_installed() {
+    local dep="$1"
+    case "$PKG_MANAGER" in
+        apt) dpkg -l | grep -qw "$dep" ;;
+        dnf|yum) rpm -q "$dep" >/dev/null 2>&1 ;;
+        *) return 1 ;;
+    esac
+}
+pkg_update() {
+    case "$PKG_MANAGER" in
+        apt) sudo apt-get update ;;
+        dnf) sudo dnf makecache -y ;;
+        yum) sudo yum makecache -y ;;
+    esac
+}
+preseed_debian_package() {
+    local dep="$1"
+    case "$dep" in
+        iptables-persistent|netfilter-persistent)
+            if command -v debconf-set-selections >/dev/null 2>&1; then
+                log_message "INFO" "Preaprobando dialogos de $dep para instalacion no interactiva..."
+                {
+                    echo "iptables-persistent iptables-persistent/autosave_v4 boolean true"
+                    echo "iptables-persistent iptables-persistent/autosave_v6 boolean true"
+                } | sudo debconf-set-selections || true
+            fi
+            ;;
+    esac
+}
+pkg_install() {
+    local dep="$1"
+    case "$PKG_MANAGER" in
+        apt)
+            preseed_debian_package "$dep"
+            sudo apt-get install -y \
+                -o Dpkg::Options::="--force-confdef" \
+                -o Dpkg::Options::="--force-confold" \
+                "$dep"
+            ;;
+        dnf) sudo dnf install -y "$dep" ;;
+        yum) sudo yum install -y "$dep" ;;
+    esac
+}
+set_dependency_list() {
+    if [ "$PKG_MANAGER" = "apt" ]; then
+        DEPENDENCIES=("python3" "python3-venv" "python3-pip" "iproute2" "ifstat" "qrencode" "net-tools" "vlan" "sudo" "lsof" "isc-dhcp-server" "isc-dhcp-client" "iptables-persistent")
+        LOCK_FILES=("/var/lib/dpkg/lock-frontend" "/var/lib/apt/lists/lock" "/var/cache/apt/archives/lock")
+    else
+        DEPENDENCIES=("python3" "python3-pip" "iproute" "ifstat" "qrencode" "net-tools" "sudo" "lsof" "dhcp-server" "dhcp-client" "iptables-services")
+        LOCK_FILES=()
+    fi
+}
+

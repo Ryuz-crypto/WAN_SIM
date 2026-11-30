@@ -93,7 +93,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     @app.post("/api/v2/auth/login")
     def login(payload: LoginRequest) -> dict:
         try:
-            result = auth.login(payload.username, payload.password)
+            result = auth.login(payload.username, payload.password, payload.remember)
         except PermissionError as error:
             repository.audit(payload.username.lower(), "unknown", "auth.login_failed", "session")
             raise HTTPException(status_code=401, detail=str(error)) from error
@@ -288,7 +288,26 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     @app.get("/api/v2/operations/doctor")
     def doctor(request: Request) -> dict:
         require_role(request, UserRole.VIEWER)
-        return operations.doctor()
+        report = operations.doctor()
+        polling = telegram.polling_status()
+        if any(item["component"] == "telegram" for item in report["checks"]):
+            for item in report["checks"]:
+                if item["component"] == "telegram":
+                    item["detail"] = f"{item['detail']} Polling: {'activo' if polling['alive'] else 'inactivo'} (errores: {polling['errors']})."
+                    if polling["enabled"] and not polling["alive"]:
+                        item["status"] = "error"
+                        item["remediation"] = "Reinicia wansim-control-plane.service para relanzar el polling de Telegram."
+        else:
+            report["checks"].append({
+                "component": "telegram", "status": "ok" if polling["alive"] else "warning",
+                "title": "Polling de Telegram",
+                "detail": f"Hilo {'activo' if polling['alive'] else 'inactivo'}; errores: {polling['errors']}.",
+                "remediation": "", "restart_service": "wansim-control-plane.service",
+            })
+        totals = {name: sum(1 for item in report["checks"] if item["status"] == name) for name in ("ok", "warning", "error")}
+        report["summary"] = totals
+        report["status"] = "error" if totals["error"] else "warning" if totals["warning"] else "ok"
+        return report
 
     @app.post("/api/v2/configurations", response_model=ConfigurationRecord, status_code=status.HTTP_201_CREATED)
     def create_configuration(payload: ConfigurationCreate, request: Request) -> ConfigurationRecord:

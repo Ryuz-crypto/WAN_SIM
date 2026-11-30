@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -257,6 +258,53 @@ class ApiTests(unittest.TestCase):
         created = self.client.post("/api/v2/configurations", json=self.nat_payload(lan_mode="vlan")).json()
         plan = self.client.post(f"/api/v2/configurations/{created['id']}/plan").json()
         self.assertTrue(any(item["command"][:3] == ["ip", "link", "add"] for item in plan["actions"]))
+
+    def test_bridge_plan_enables_stp_and_never_disables_forwarding(self) -> None:
+        payload = {
+            "name": "Bridge con STP",
+            "config": {
+                "topology": "bridge", "dhcpEnabled": False,
+                "bridge": {"pairs": [{"input": "wan0", "output": "lan0"}]},
+            },
+        }
+        created = self.client.post("/api/v2/configurations", json=payload).json()
+        plan = self.client.post(f"/api/v2/configurations/{created['id']}/plan").json()
+        commands = [item["command"] for item in plan["actions"]]
+        self.assertIn(["ip", "link", "set", "br_wan1", "type", "bridge", "stp_state", "1"], commands)
+        self.assertFalse(
+            any("net.ipv4.ip_forward" in " ".join(command) and "ip_forward=0" in " ".join(command) for command in commands),
+            "El plan Bridge no debe deshabilitar el forwarding global: rompe el plano de control Docker.",
+        )
+
+    def test_remember_me_extends_session_expiry(self) -> None:
+        self.client.post("/api/v2/auth/users", json={
+            "username": "remember-user", "password": "remember-password-1234", "role": "operator",
+        })
+        anonymous = TestClient(self.app)
+        normal = anonymous.post("/api/v2/auth/login", json={"username": "remember-user", "password": "remember-password-1234"}).json()
+        remembered = anonymous.post("/api/v2/auth/login", json={"username": "remember-user", "password": "remember-password-1234", "remember": True}).json()
+        self.assertFalse(normal["remember"])
+        self.assertTrue(remembered["remember"])
+        normal_expiry = datetime.fromisoformat(normal["expires_at"])
+        remembered_expiry = datetime.fromisoformat(remembered["expires_at"])
+        self.assertGreater(remembered_expiry - normal_expiry, timedelta(days=20))
+
+    def test_state_survives_app_restart_with_same_data_dir(self) -> None:
+        created = self.client.post("/api/v2/configurations", json=self.nat_payload()).json()
+        self.client.post(f"/api/v2/configurations/{created['id']}/deploy", json={"apply": True})
+        active = self.client.get("/api/v2/configurations/active/current").json()
+        self.assertEqual(active["id"], created["id"])
+        restarted = create_app(Path(self.directory.name), NetworkAgent(CommandRunner("dry-run")), api_key=API_KEY)
+        restarted_client = TestClient(restarted, headers=AUTH_HEADERS)
+        active_after = restarted_client.get("/api/v2/configurations/active/current").json()
+        self.assertIsNotNone(active_after)
+        self.assertEqual(active_after["id"], created["id"])
+        listed = restarted_client.get("/api/v2/configurations").json()
+        self.assertTrue(any(item["id"] == created["id"] for item in listed))
+
+    def test_doctor_reports_persistence_component(self) -> None:
+        report = self.client.get("/api/v2/operations/doctor").json()
+        self.assertTrue(any(item["component"] == "persistence" for item in report["checks"]))
 
     def test_bridge_plan_preserves_host_forwarding_for_published_web_ports(self) -> None:
         payload = {
@@ -753,6 +801,26 @@ class ApiTests(unittest.TestCase):
         gateway.fail_delivery = True
         failed_delivery = client.post(f"/api/v2/telegram/bots/{bot_id}/test", json={"chatId": 1001})
         self.assertEqual(failed_delivery.status_code, 502)
+
+
+class StorageMountTests(unittest.TestCase):
+    def test_detects_ephemeral_filesystem_for_data_dir(self) -> None:
+        from wansim_v2.operations import EPHEMERAL_FILESYSTEMS, storage_mount_info
+
+        mounts = "tmpfs /run tmpfs rw 0 0\n/dev/sda1 / ext4 rw 0 0\ntmpfs /var/lib/wansim tmpfs rw 0 0\n"
+        info = storage_mount_info(Path("/var/lib/wansim"), mounts)
+        self.assertEqual(info, {"mountpoint": "/var/lib/wansim", "fstype": "tmpfs"})
+        self.assertIn(info["fstype"], EPHEMERAL_FILESYSTEMS)
+        nested = storage_mount_info(Path("/var/lib/wansim/state.db"), mounts)
+        self.assertEqual(nested["fstype"], "tmpfs")
+        persistent = storage_mount_info(Path("/home/user/.wansim-v2"), mounts)
+        self.assertEqual(persistent, {"mountpoint": "/", "fstype": "ext4"})
+        self.assertNotIn(persistent["fstype"], EPHEMERAL_FILESYSTEMS)
+
+    def test_empty_mount_table_returns_none(self) -> None:
+        from wansim_v2.operations import storage_mount_info
+
+        self.assertIsNone(storage_mount_info(Path("/any/path"), ""))
 
 
 if __name__ == "__main__":

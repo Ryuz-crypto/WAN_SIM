@@ -1,0 +1,10 @@
+[Unit]
+Description=Respaldo diario del estado de WAN_SIM
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=wansim-backup.service
+
+[Install]
+WantedBy=timers.target

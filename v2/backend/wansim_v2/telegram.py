@@ -8,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from hmac import compare_digest
 from typing import Any
 
@@ -108,13 +109,16 @@ class TelegramService:
     _offsets: dict[str, int] = field(default_factory=dict, init=False, repr=False)
     _polling_prepared: set[str] = field(default_factory=set, init=False, repr=False)
     _transport_lock: Any = field(default_factory=threading.RLock, init=False, repr=False)
+    _polling_errors: int = field(default=0, init=False, repr=False)
+    _polling_started_at: str | None = field(default=None, init=False, repr=False)
 
     def start_polling(self) -> None:
         """Receive Telegram updates when no public HTTPS webhook is configured."""
         if self._polling_thread and self._polling_thread.is_alive():
             return
         self._polling_stop.clear()
-        self._polling_thread = threading.Thread(target=self._polling_loop, name="wansim-telegram-poller", daemon=True)
+        self._polling_started_at = datetime.now(timezone.utc).isoformat()
+        self._polling_thread = threading.Thread(target=self._polling_supervisor, name="wansim-telegram-poller", daemon=True)
         self._polling_thread.start()
 
     def stop_polling(self) -> None:
@@ -122,11 +126,31 @@ class TelegramService:
         if self._polling_thread and self._polling_thread.is_alive():
             self._polling_thread.join(timeout=8)
 
+    def polling_status(self) -> dict:
+        thread = self._polling_thread
+        return {
+            "enabled": bool(thread),
+            "alive": bool(thread and thread.is_alive()),
+            "errors": self._polling_errors,
+            "started_at": self._polling_started_at,
+        }
+
+    def _polling_supervisor(self) -> None:
+        """Keep the polling loop alive: restart it with backoff if it ever dies."""
+        while not self._polling_stop.is_set():
+            try:
+                self._polling_loop()
+            except Exception:  # pragma: no cover - defensive boundary for the daemon
+                self._polling_errors += 1
+                LOGGER.exception("Telegram polling loop crashed; reiniciando")
+                self._polling_stop.wait(5)
+
     def _polling_loop(self) -> None:
         while not self._polling_stop.is_set():
             try:
                 processed = self.poll_once(timeout=2)
             except Exception:  # pragma: no cover - defensive boundary for the daemon
+                self._polling_errors += 1
                 LOGGER.exception("Telegram polling cycle failed")
                 processed = 0
             if not processed:

@@ -4,9 +4,31 @@ import os
 import shutil
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .network import NetworkAgent
 from .repository import ConfigRepository
+
+EPHEMERAL_FILESYSTEMS = {"tmpfs", "ramfs", "devtmpfs"}
+
+
+def storage_mount_info(path: Path, mounts_text: str | None = None) -> dict | None:
+    """Return the {mountpoint, fstype} of the deepest mount containing path."""
+    try:
+        text = mounts_text if mounts_text is not None else Path("/proc/mounts").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    target = os.path.realpath(str(path))
+    best: tuple[str, str] | None = None
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        mountpoint = parts[1].replace("\\040", " ")
+        if target == mountpoint or target.startswith(mountpoint.rstrip("/") + "/"):
+            if best is None or len(mountpoint) > len(best[0]):
+                best = (mountpoint, parts[2])
+    return {"mountpoint": best[0], "fstype": best[1]} if best else None
 
 
 class OperationsService:
@@ -108,6 +130,16 @@ class OperationsService:
         usage = shutil.disk_usage(self.repository.database.parent)
         free_gib = usage.free / 1024**3
         add("storage", "ok" if free_gib >= 1 else "error", "Espacio de datos", f"{free_gib:.2f} GiB libres.", "Libera al menos 1 GiB antes de aplicar cambios.")
+        mount = storage_mount_info(self.repository.database.parent)
+        if mount and mount["fstype"] in EPHEMERAL_FILESYSTEMS:
+            add(
+                "persistence", "error", "Estado en almacenamiento efímero",
+                f"{self.repository.database} está en {mount['fstype']} ({mount['mountpoint']}); se perderá al reiniciar.",
+                "Define WANSIM_V2_DATA_DIR en almacenamiento persistente (p. ej. /var/lib/wansim) y conserva el volumen de /data en Compose; nunca uses 'docker compose down -v'.",
+            )
+        else:
+            detail = f"{self.repository.database} en {mount['fstype']} ({mount['mountpoint']})." if mount else str(self.repository.database)
+            add("persistence", "ok", "Estado en almacenamiento persistente", detail)
 
         bots = self.repository.list_telegram_bots()
         enabled_bots = [item for item in bots if item.enabled]
