@@ -32,6 +32,8 @@ jobs:
         machine: [ubuntu, debian, fedora, rocky]
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # keep tags so the VM can clone v1.119-stable from the local mount
       - name: Install Vagrant
         run: |
           sudo apt-get update

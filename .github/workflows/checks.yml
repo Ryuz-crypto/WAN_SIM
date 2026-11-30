@@ -5,7 +5,7 @@ permissions:
 jobs:
   agent-runtime:
     name: Host agent on Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pin: 26.04 lacks Python 3.9 and Playwright chromium
     strategy:
       fail-fast: false
       matrix:
@@ -23,7 +23,7 @@ jobs:
           WANSIM_V2_AGENT_TOKEN: agent-ci-smoke-test-token-with-32-characters
         run: PYTHONPATH=v2/backend python -c 'from wansim_v2.agent_server import app; assert app.title == "WAN_SIM 2 Host Agent"'
   l3-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pin: 26.04 lacks Python 3.9 and Playwright chromium
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

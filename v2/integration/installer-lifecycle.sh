@@ -29,7 +29,25 @@ phase "Instalación nueva"
 "$WANSIM" doctor --export "$REPORT_DIR/doctor-install.txt"
 
 phase "Referencia de retorno a V1.119"
-git clone --quiet --branch v1.119-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git "$V1_REFERENCE"
+# Prefer the local /vagrant mount (offline, has all tags via fetch-depth: 0);
+# fall back to the network clone with retries and no interactive prompt.
+export GIT_TERMINAL_PROMPT=0
+git config --global --add safe.directory "$ROOT" 2>/dev/null || true
+clone_reference=0
+for attempt in 1 2 3; do
+  if git clone --quiet --branch v1.119-stable --depth 1 "file://$ROOT" "$V1_REFERENCE" 2>/dev/null; then
+    clone_reference=1
+    break
+  fi
+  rm -rf "$V1_REFERENCE"
+  if git clone --quiet --branch v1.119-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git "$V1_REFERENCE" 2>/dev/null; then
+    clone_reference=1
+    break
+  fi
+  rm -rf "$V1_REFERENCE"
+  sleep 5
+done
+[[ "$clone_reference" -eq 1 ]] || { printf 'No se pudo obtener la referencia v1.119-stable (red y mount local fallaron).\n' >&2; exit 1; }
 [[ "$(git -C "$V1_REFERENCE" describe --tags --exact-match)" == "v1.119-stable" ]]
 bash -n "$V1_REFERENCE/WANsim2.sh"
 
