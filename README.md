@@ -11,7 +11,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 **Versión estable recomendada:** [`v4.2.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.2.0-stable). Incluye diagramas técnicos y humanos responsivos, telemetría enfocada, guía de versiones y el botón oficial de patrocinio.
 
-**Próxima versión en desarrollo:** [`v5.0.0`](https://github.com/Ryuz-crypto/WAN_SIM/tree/vibe/v5-modular-b59483) — de monolito a módulos de funciones bajo `lib/`, persistencia real al arranque (NAT y Bridge), escritura atómica de la configuración, respaldos automáticos, sesiones «recordar» y STP en bridges. La línea `v4.2.0-stable` queda intacta como estable.
+**Versión actual en `main`:** `v5.0.0` — de monolito a módulos de funciones bajo `lib/`, persistencia real al arranque (NAT y Bridge), escritura atómica de la configuración, respaldos automáticos, sesiones «recordar» y STP en bridges. La etiqueta `v4.2.0-stable` queda intacta como estable recomendada para producción.
 
 **Versiones estables anteriores:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable), [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
@@ -23,7 +23,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 | Estable V4 anterior conservada | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
 | Estable V3 conservada | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
-| Desarrollo V5 (módulos `lib/`, persistencia al arranque, respaldos) | `v5.0.0` | rama `vibe/v5-modular-b59483` |
+| Línea actual `main`: módulos `lib/`, persistencia al arranque, respaldos | `v5.0.0` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
 
 V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada versión en un directorio o máquina diferente.
@@ -305,7 +305,7 @@ En ReactUI selecciona **Clave heredada**, entra a **Acceso**, crea un usuario `a
 - Personalizar nombre, mensaje de acceso, tipografía, seis colores e imagen del panel; `Powered by 200BN · Emilio Abundis` permanece fijo.
 - Se conservan la gestión HTTPS y la nomenclatura preparada para futuras versiones mayores.
 
-## Novedades De V5.0.0 (en desarrollo)
+## Novedades De V5.0.0
 
 - **Monolito dividido en módulos de funciones**: `WANsim2.sh` queda como orquestador fino y toda la lógica vive en `lib/*.sh` (logging, platform, network, config, persist, services, telegram, tls, dashboard, flow), con el mismo comportamiento de V1.
 - **Persistencia real al reiniciar en V1**: el servicio `wansim-l2-persist` reaplica ahora el estado `tc/netem` en cualquier topología y los bridges L2 cuando existen; la configuración se guarda de forma atómica (tmp + `mv`).
