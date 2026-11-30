@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from ipaddress import ip_address
 from pathlib import Path
 
@@ -20,6 +21,9 @@ from .repository import ConfigRepository
 from .security import ApiKeyGuard
 from .service import DeploymentService
 from .telegram import TelegramGateway, TelegramService
+
+SESSION_COOKIE = "wansim_session"
+SESSION_COOKIE_PATH = "/api/v2"
 
 
 def request_client_ip(request: Request) -> str | None:
@@ -56,9 +60,15 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     def stop_telegram_polling() -> None:
         telegram.stop_polling()
 
-    def bearer_token(request: Request) -> str | None:
+    def session_token(request: Request) -> str | None:
         value = request.headers.get("Authorization", "")
-        return value[7:].strip() if value.lower().startswith("bearer ") else None
+        if value.lower().startswith("bearer "):
+            return value[7:].strip()
+        # Exigir una cabecera explícita para evitar peticiones autenticadas con
+        # la cookie desde formularios u otros sitios.
+        if request.headers.get("X-WAN-SIM-Session") == "cookie":
+            return request.cookies.get(SESSION_COOKIE)
+        return None
 
     def require_role(request: Request, minimum: UserRole) -> dict:
         identity = getattr(request.state, "identity", None)
@@ -80,7 +90,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             if api_guard.valid(request.headers.get("X-WAN-SIM-API-Key")):
                 request.state.identity = {"id": "legacy-api-key", "username": "legacy-api-key", "role": "admin", "auth": "api_key"}
             else:
-                identity = auth.identity(bearer_token(request))
+                identity = auth.identity(session_token(request))
                 if not identity:
                     return JSONResponse(status_code=401, content={"detail": "Sesión o clave de API inválida."})
                 request.state.identity = identity
@@ -91,19 +101,34 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         return {"ok": True, "version": app.version, "execution_mode": service.agent.execution_mode, "users_configured": repository.has_users()}
 
     @app.post("/api/v2/auth/login")
-    def login(payload: LoginRequest) -> dict:
+    def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         try:
             result = auth.login(payload.username, payload.password, payload.remember)
         except PermissionError as error:
             repository.audit(payload.username.lower(), "unknown", "auth.login_failed", "session")
             raise HTTPException(status_code=401, detail=str(error)) from error
+        if request.headers.get("X-WAN-SIM-Session") == "cookie":
+            previous = request.cookies.get(SESSION_COOKIE)
+            if previous:
+                auth.logout(previous)
+            if payload.remember:
+                secure = request.url.scheme == "https" or os.getenv("WANSIM_HTTPS_MODE", "off") != "off"
+                response.set_cookie(
+                    SESSION_COOKIE, result["token"], path=SESSION_COOKIE_PATH,
+                    expires=datetime.fromisoformat(result["expires_at"]),
+                    httponly=True, secure=secure, samesite="strict",
+                )
+            elif previous:
+                response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH)
         repository.audit(result["user"]["username"], result["user"]["role"], "auth.login", "session")
         return result
 
     @app.post("/api/v2/auth/logout")
-    def logout(request: Request) -> dict:
+    def logout(request: Request, response: Response) -> dict:
         identity = require_role(request, UserRole.VIEWER)
-        auth.logout(bearer_token(request))
+        auth.logout(session_token(request))
+        if request.headers.get("X-WAN-SIM-Session") == "cookie":
+            response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH)
         repository.audit(identity["username"], identity["role"], "auth.logout", "session")
         return {"ok": True}
 

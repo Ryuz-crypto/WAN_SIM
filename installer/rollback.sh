@@ -17,11 +17,12 @@ snapshot_managed_files() {
     etc/wansim opt/wansim var/lib/wansim var/log/wansim \
     etc/tmpfiles.d/wansim.conf \
     etc/systemd/system/wansim-agent.service etc/systemd/system/wansim-control-plane.service \
+    etc/systemd/system/wansim-backup.service etc/systemd/system/wansim-backup.timer \
     usr/local/libexec/wansim-compose usr/local/libexec/wansim-agent-ready usr/local/bin/wansim; do
     [[ -e "/$path" ]] && printf '%s\n' "$path" >> "$list"
   done
   if [[ -s "$list" ]]; then
-    tar -C / -czpf "$WANSIM_TRANSACTION_DIR/managed-files.tar.gz" -T "$list"
+    tar -C / -czpf "$WANSIM_TRANSACTION_DIR/managed-files.tar.gz" -T "$list" || return
     printf '1\n' > "$WANSIM_TRANSACTION_DIR/had-installation"
   else
     printf '0\n' > "$WANSIM_TRANSACTION_DIR/had-installation"
@@ -34,9 +35,18 @@ begin_install_transaction() {
   install -d -m 0700 "$WANSIM_INSTALLER_STATE_DIR/transactions"
   WANSIM_TRANSACTION_DIR="$WANSIM_INSTALLER_STATE_DIR/transactions/$transaction_id"
   install -d -m 0700 "$WANSIM_TRANSACTION_DIR"
+  local backup_timer_state
+  backup_timer_state="$(capture_service_state wansim-backup.timer)"
+  if ! pause_scheduled_backups; then
+    if [[ "$backup_timer_state" == "wansim-backup.timer 1 "* ]]; then
+      systemctl start wansim-backup.timer
+    fi
+    die "No se pudo pausar el respaldo diario antes de iniciar la transacción."
+  fi
   capture_service_state docker > "$WANSIM_TRANSACTION_DIR/services"
   capture_service_state wansim-agent.service >> "$WANSIM_TRANSACTION_DIR/services"
   capture_service_state wansim-control-plane.service >> "$WANSIM_TRANSACTION_DIR/services"
+  printf '%s\n' "$backup_timer_state" >> "$WANSIM_TRANSACTION_DIR/services"
   id "$WANSIM_SERVICE_USER" >/dev/null 2>&1 && printf 1 > "$WANSIM_TRANSACTION_DIR/had-user" || printf 0 > "$WANSIM_TRANSACTION_DIR/had-user"
   command_exists iptables-save && iptables-save > "$WANSIM_TRANSACTION_DIR/iptables.rules" 2>/dev/null || true
   systemctl stop wansim-control-plane.service wansim-agent.service >/dev/null 2>&1 || true
@@ -62,6 +72,7 @@ restore_service_states() {
 remove_partial_installation() {
   rm -rf /etc/wansim /opt/wansim /var/lib/wansim /var/log/wansim /run/wansim
   rm -f /etc/systemd/system/wansim-agent.service /etc/systemd/system/wansim-control-plane.service /etc/tmpfiles.d/wansim.conf \
+    /etc/systemd/system/wansim-backup.service /etc/systemd/system/wansim-backup.timer \
     /usr/local/libexec/wansim-compose /usr/local/libexec/wansim-agent-ready /usr/local/bin/wansim
 }
 
@@ -71,6 +82,11 @@ rollback_install_transaction() {
   WANSIM_TRANSACTION_ACTIVE=0
   trap - ERR INT TERM EXIT
   log_warn "La instalación falló; restaurando el snapshot previo."
+  pause_scheduled_backups || {
+    printf 'ROLLBACK_FAILED: respaldo en ejecución\n' > "$WANSIM_TRANSACTION_DIR/status"
+    die "Rollback detenido porque hay un respaldo en ejecución."
+  }
+  systemctl disable wansim-backup.timer >/dev/null 2>&1 || true
   systemctl stop wansim-control-plane.service wansim-agent.service >/dev/null 2>&1 || true
   remove_partial_installation
   if [[ -r "$WANSIM_TRANSACTION_DIR/managed-files.tar.gz" ]]; then

@@ -101,6 +101,7 @@ prepare_security_and_state() {
     printf 'WANSIM_V2_AGENT_TOKEN=%s\n' "$(escape_env_value "$agent_token")"
     printf 'WANSIM_V2_AGENT_SOCKET=%s\n' "$(escape_env_value "$WANSIM_RUN_DIR/agent.sock")"
     printf 'WANSIM_V2_DATA_DIR=%s\n' "$(escape_env_value "$WANSIM_DATA_DIR")"
+    printf 'WANSIM_V2_REMEMBER_HOURS=%s\n' "$(escape_env_value "${WANSIM_V2_REMEMBER_HOURS:-720}")"
     printf 'WANSIM_PCAP_DIR=%s\n' "$(escape_env_value "$WANSIM_DATA_DIR/captures")"
     printf 'WANSIM_V2_EXECUTION_MODE=%s\n' "$(escape_env_value "$WANSIM_EXECUTION_MODE")"
     printf 'WANSIM_V2_ALLOW_HOST_APPLY=%s\n' "$(escape_env_value "$([[ "$WANSIM_EXECUTION_MODE" == host ]] && printf 1 || printf 0)")"

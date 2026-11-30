@@ -35,11 +35,17 @@ function configPayload(config: Config): ConfigPayload {
   return config.topology === 'nat' ? { ...rest, l3 } : { ...rest, bridge }
 }
 
+function clearSessionStorage() {
+  window.sessionStorage.removeItem('wansim-session-token')
+  window.localStorage.removeItem('wansim-remember-session')
+}
+
 function App() {
   const appRef = useRef<HTMLElement>(null)
   const [locale, setLocale] = useState<Locale>(initialLocale)
   const [apiKey, setApiKey] = useState(() => window.sessionStorage.getItem('wansim-api-key') ?? '')
   const [sessionToken, setSessionToken] = useState(() => window.sessionStorage.getItem('wansim-session-token') ?? '')
+  const [rememberedSession, setRememberedSession] = useState(() => window.localStorage.getItem('wansim-remember-session') === '1')
   const [identity, setIdentity] = useState<Identity | null>(null)
   const [authMethod, setAuthMethod] = useState<'user' | 'key'>('user')
   const [username, setUsername] = useState('')
@@ -67,7 +73,7 @@ function App() {
   usePageTranslation(appRef, locale)
 
   const interfaces = overview?.interfaces ?? []
-  const authenticated = Boolean(apiKey || sessionToken)
+  const authenticated = Boolean(apiKey || sessionToken || rememberedSession)
   const canOperate = identity?.role === 'operator' || identity?.role === 'admin'
   const isAdmin = identity?.role === 'admin'
   const refresh = async () => {
@@ -88,14 +94,15 @@ function App() {
     if (sessionToken) configureSessionToken(sessionToken)
     else configureApiKey(apiKey)
     void api.me().then(nextIdentity => { setIdentity(nextIdentity); return refresh() }).catch(error => {
-      window.sessionStorage.removeItem('wansim-api-key'); window.sessionStorage.removeItem('wansim-session-token')
+      window.sessionStorage.removeItem('wansim-api-key')
+      clearSessionStorage()
       configureApiKey(''); configureSessionToken('')
-      setApiKey(''); setSessionToken(''); setIdentity(null)
+      setApiKey(''); setSessionToken(''); setRememberedSession(false); setIdentity(null)
       setNotice(error instanceof Error ? `${error.message} Inicia sesión nuevamente.` : 'La sesión terminó. Inicia sesión nuevamente.')
     })
     const id = window.setInterval(() => void refresh(), 15000)
     return () => window.clearInterval(id)
-  }, [apiKey, sessionToken])
+  }, [apiKey, sessionToken, rememberedSession])
 
   const authenticateKey = async () => {
     const key = apiKeyDraft.trim()
@@ -103,25 +110,31 @@ function App() {
     configureApiKey(key)
     try {
       const nextIdentity = await api.me()
-      window.sessionStorage.setItem('wansim-api-key', key); window.sessionStorage.removeItem('wansim-session-token')
-      setIdentity(nextIdentity); setSessionToken(''); setApiKey(key); setApiKeyDraft(''); setNotice('')
+      window.sessionStorage.setItem('wansim-api-key', key)
+      clearSessionStorage()
+      setIdentity(nextIdentity); setSessionToken(''); setRememberedSession(false); setApiKey(key); setApiKeyDraft(''); setNotice('')
     } catch (error) { configureApiKey(''); setNotice(error instanceof Error ? error.message : 'Clave inválida.') }
   }
   const authenticateUser = async () => {
     if (!username || password.length < 12) { setNotice('Indica usuario y contraseña válida.'); return }
     try {
       const result = await api.login(username, password, rememberMe)
-      configureSessionToken(result.token)
-      window.sessionStorage.setItem('wansim-session-token', result.token); window.sessionStorage.removeItem('wansim-api-key')
-      setSessionToken(result.token); setApiKey(''); setIdentity({ ...result.user, auth: 'session', expires_at: result.expires_at }); setPassword(''); setNotice('')
+      const token = result.remember ? '' : result.token
+      configureApiKey('')
+      configureSessionToken(token)
+      clearSessionStorage()
+      if (result.remember) window.localStorage.setItem('wansim-remember-session', '1')
+      else window.sessionStorage.setItem('wansim-session-token', token)
+      window.sessionStorage.removeItem('wansim-api-key')
+      setSessionToken(token); setRememberedSession(result.remember); setApiKey(''); setIdentity({ ...result.user, auth: 'session', expires_at: result.expires_at }); setPassword(''); setNotice('')
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo iniciar sesión.') }
   }
   const logout = () => {
-    if (sessionToken) void api.logout().catch(() => undefined)
+    if (sessionToken || rememberedSession) void api.logout().catch(() => undefined)
     window.sessionStorage.removeItem('wansim-api-key')
-    window.sessionStorage.removeItem('wansim-session-token')
+    clearSessionStorage()
     configureApiKey(''); configureSessionToken('')
-    setApiKey(''); setSessionToken(''); setIdentity(null)
+    setApiKey(''); setSessionToken(''); setRememberedSession(false); setIdentity(null)
     setOverview(null); setDeployments([]); setBots([]); setNotice('')
   }
 
@@ -211,7 +224,7 @@ function App() {
   const themeStyle = { '--green': appearance.primary, '--cyan': appearance.secondary, '--brand-header': appearance.header, '--page-bg': appearance.background, '--surface': appearance.surface, '--text': appearance.text, '--app-font': fontStacks[appearance.font] } as CSSProperties
   return <main ref={appRef} className="app-shell" style={themeStyle}>
     <header className="topbar"><div className="brand">{appearance.brand_image ? <img src={appearance.brand_image} alt="Marca del panel" /> : <BrandIcon size={28} />}<div><strong>{appearance.panel_name}</strong><span>Powered by 200BN · Emilio Abundis</span></div></div><div className="topbar-actions"><label className="language-picker"><span>Idioma</span><select aria-label="Idioma" value={locale} onChange={event => setLocale(event.target.value as Locale)}><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></label>{identity && <span className="identity-badge" title={identity.expires_at ? `Sesión hasta ${new Date(identity.expires_at).toLocaleString()}` : undefined}><strong>{identity.username}</strong>{identity.role}{identity.expires_at ? <small>hasta {new Date(identity.expires_at).toLocaleDateString()}</small> : null}</span>}<span className={`mode ${health?.execution_mode === 'host' ? 'host' : ''}`}><ShieldCheck size={15} />{authenticated ? health?.execution_mode ?? 'conectando' : 'protegido'}</span><span className="version">{health?.version ?? '5.0.0'}</span>{authenticated && <><button className="icon-button" onClick={() => void refresh()} title="Actualizar estado"><RefreshCw size={18} /></button><button className="icon-button" onClick={logout} title="Cerrar sesión"><LogOut size={18} /></button></>}</div></header>
-    {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><p className="login-message">{appearance.login_message}</p><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} />Recordar sesión (30 días)</label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
+    {!authenticated && <section className="workspace"><section className="panel auth-panel"><div className="panel-heading"><div><span className="eyebrow">Acceso seguro</span><h1>Plano de control protegido</h1></div><KeyRound size={23} /></div><p className="login-message">{appearance.login_message}</p><div className="segmented"><button className={authMethod === 'user' ? 'selected' : ''} onClick={() => setAuthMethod('user')}>Usuario</button><button className={authMethod === 'key' ? 'selected' : ''} onClick={() => setAuthMethod('key')}>Clave heredada</button></div>{authMethod === 'user' ? <><label>Usuario<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} /></label><label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateUser() }} /></label><label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} />Recordar sesión</label><div className="button-row"><button className="primary-button" onClick={() => void authenticateUser()}><KeyRound size={17} />Iniciar sesión</button></div></> : <><label>Clave API de instalación<input type="password" autoComplete="current-password" value={apiKeyDraft} onChange={event => setApiKeyDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void authenticateKey() }} /></label><p className="auth-help">Utilízala para crear el primer administrador y migra después a sesiones personales.</p><div className="button-row"><button className="primary-button" onClick={() => void authenticateKey()}><KeyRound size={17} />Ingresar con clave</button></div></>}</section></section>}
     {authenticated && identity && <>
     <nav className="nav-tabs" aria-label="Navegación principal">
       <button className={tab === 'configure' ? 'selected' : ''} onClick={() => setTab('configure')}><Workflow size={17} />Configurar</button>

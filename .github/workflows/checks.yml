@@ -31,8 +31,9 @@ jobs:
           python-version: '3.12'
       - name: Bash syntax
         run: |
-          bash -n WANsim2.sh lib/*.sh install-v2.sh installer/*.sh installer/bin/*
-          bash -n packaging/*.sh packaging/wansim-install
+          for script in WANsim2.sh lib/*.sh install-v2.sh installer/*.sh installer/bin/* packaging/*.sh packaging/wansim-install; do
+            bash -n "$script"
+          done
           bash install-v2.sh --help >/dev/null
           for test in tests/test_installer_*.sh; do bash "$test"; done
       - name: L3 access and VLAN regression tests
@@ -44,7 +45,7 @@ jobs:
       - name: Validate V2 integration harness
         run: |
           python -m py_compile installer/migrate_state.py v2/integration/host_apply.py v2/integration/control_plane_acceptance.py
-          bash -n v2/integration/*.sh
+          for script in v2/integration/*.sh; do bash -n "$script"; done
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -69,6 +70,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/wansim-ui/node_modules" node tests/check_reactui.cjs
           NODE_PATH="$RUNNER_TEMP/wansim-ui/node_modules" node tests/check_v2_wizard.cjs
           NODE_PATH="$RUNNER_TEMP/wansim-ui/node_modules" node tests/check_v2_admin.cjs
+          NODE_PATH="$RUNNER_TEMP/wansim-ui/node_modules" node tests/check_v2_remember.cjs
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -4,7 +4,7 @@
 ## Toda la lógica vive en módulos de funciones bajo lib/ (ver docs/V5_0_0.md).
 ## El comportamiento y el comando de instalación son idénticos a V4: ./WANsim2.sh
 
-set -e
+set -Ee
 
 # SECCIÓN 1: Configuración Inicial y Funciones Auxiliares
 # -----------------------------------------------
@@ -80,17 +80,25 @@ wansim_log_setup_tmp
 init_logfile
 wansim_log_setup_file
 
-trap 'cleanup_failed_run "$LINENO" "$BASH_COMMAND"' ERR
-
 main() {
+    local failure_status
     free_dashboard_port_at_start
     flow_preflight
     flow_interactive_config
+
+    trap '
+        failure_status=$?
+        if (( BASH_SUBSHELL == 0 )); then
+            cleanup_failed_run "$LINENO" "$BASH_COMMAND"
+            exit "$failure_status"
+        fi
+    ' ERR
     flow_apply_network
     flow_save_state
     flow_runtime_checks
     flow_dashboard
     flow_finalize
+    trap - ERR
 }
 
 main "$@"
