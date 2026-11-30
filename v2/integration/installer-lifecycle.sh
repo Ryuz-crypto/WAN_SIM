@@ -30,27 +30,38 @@ phase "Instalación nueva"
 
 phase "Referencia de retorno a V1.119"
 # Prefer the local /vagrant mount (offline; the runner checks out with fetch-depth: 0,
-# so all tags are present). Fall back to the network clone with retries.
-# safe.directory is set per command: the synced folder may be owned by another uid.
+# so all tags are present). Fall back to network with retries.
+# HOME may be unset under `vagrant docker-exec`; git needs it for the global config,
+# and safe.directory must cover both the worktree and its .git (dubious ownership).
 export GIT_TERMINAL_PROMPT=0
+export HOME="${HOME:-/root}"
 git config --global --add safe.directory "$ROOT" 2>/dev/null || true
+git config --global --add safe.directory "$ROOT/.git" 2>/dev/null || true
 printf 'Tags v1.119-stable en el mount local: '
 git -c safe.directory='*' -C "$ROOT" tag -l 'v1.119-stable' || true
-clone_reference=0
+reference_ok=0
 for attempt in 1 2 3; do
   rm -rf "$V1_REFERENCE"
   if git -c safe.directory='*' clone --quiet --branch v1.119-stable --depth 1 "file://$ROOT" "$V1_REFERENCE" >>"$REPORT" 2>&1; then
-    clone_reference=1
+    reference_ok=1
+    break
+  fi
+  if mkdir -p "$V1_REFERENCE" && git -c safe.directory='*' -C "$ROOT" archive --format=tar v1.119-stable 2>>"$REPORT" | tar -x -C "$V1_REFERENCE"; then
+    reference_ok=1
     break
   fi
   if git -c safe.directory='*' clone --quiet --branch v1.119-stable --depth 1 https://github.com/Ryuz-crypto/WAN_SIM.git "$V1_REFERENCE" >>"$REPORT" 2>&1; then
-    clone_reference=1
+    reference_ok=1
     break
   fi
   sleep 5
 done
-[[ "$clone_reference" -eq 1 ]] || { printf 'No se pudo obtener la referencia v1.119-stable (ver detalle en %s).\n' "$REPORT" >&2; exit 1; }
-[[ "$(git -c safe.directory='*' -C "$V1_REFERENCE" describe --tags --exact-match)" == "v1.119-stable" ]]
+[[ "$reference_ok" -eq 1 ]] || { printf 'No se pudo obtener la referencia v1.119-stable (ver detalle en %s).\n' "$REPORT" >&2; exit 1; }
+if [ -d "$V1_REFERENCE/.git" ]; then
+  [[ "$(git -c safe.directory='*' -C "$V1_REFERENCE" describe --tags --exact-match)" == "v1.119-stable" ]]
+else
+  [[ -n "$(git -c safe.directory='*' -C "$ROOT" rev-parse 'v1.119-stable^{commit}')" ]]
+fi
 bash -n "$V1_REFERENCE/WANsim2.sh"
 
 phase "Respaldo consistente"
