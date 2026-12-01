@@ -26,6 +26,8 @@ Toda la configuración vive en SQLite bajo `WANSIM_V2_DATA_DIR` (`/var/lib/wansi
 - Asegura que `WANSIM_DATA_DIR` apunte a almacenamiento persistente (no tmpfs); el panel **Doctor** avisa con `persistence: error` si detecta un sistema de archivos efímero.
 - El instalador habilita `wansim-backup.timer` (respaldo diario consistente en `/var/backups/wansim`); también puedes ejecutar `sudo wansim backup` manualmente antes de actualizar.
 
+En instalaciones con systemd, el panel espera al agente durante el arranque. Para una topología aplicada en modo host, WAN_SIM comprueba periódicamente su estado en el kernel. Si detecta la misma configuración incompleta en dos revisiones consecutivas, intenta recuperar el Bridge o L3/NAT guardado en SQLite. El resultado queda en los logs del plano de control y la recuperación exitosa aparece en Auditoría.
+
 ## Operación Manual De Emergencia
 
 Los servicios normales se administran con `systemd`:

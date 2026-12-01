@@ -98,6 +98,20 @@ openssl x509 -req -sha256 -days 2 -in "$TLS_DIR/server.csr" \
 "$WANSIM" doctor --export "$REPORT_DIR/doctor-repair.txt"
 curl --fail --silent --show-error --cacert "$TLS_DIR/ca.crt" https://localhost/health >/dev/null
 
+phase "Reinicio del agente y recuperación del panel"
+agent_directory_inode="$(stat -c %i /run/wansim)"
+systemctl restart wansim-agent.service
+[[ "$(stat -c %i /run/wansim)" == "$agent_directory_inode" ]]
+for _ in {1..60}; do
+  if systemctl is-active --quiet wansim-control-plane.service && \
+     curl --fail --silent --max-time 3 --cacert "$TLS_DIR/ca.crt" https://localhost/health >/dev/null; then
+    break
+  fi
+  sleep 2
+done
+systemctl is-active --quiet wansim-control-plane.service
+curl --fail --silent --show-error --cacert "$TLS_DIR/ca.crt" https://localhost/health >/dev/null
+
 phase "Seguridad del plano de control"
 operator_key="$(sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env)"
 [[ ${#operator_key} -ge 24 ]]

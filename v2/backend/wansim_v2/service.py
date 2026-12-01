@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
-from threading import Lock, Timer
+from threading import Event, Lock, Thread, Timer
 
 from . import __version__
 from .models import CommandAction, ConfigurationRecord, DeploymentRecord, LanMode, Topology, TopologyConfig
 from .network import ApplyError, ApplyOutcome, NetworkAgent
 from .repository import ConfigRepository
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class DeploymentService:
@@ -17,8 +21,61 @@ class DeploymentService:
         self.agent = agent
         self._deployment_lock = Lock()
         self._confirmation_timers: dict[str, Timer] = {}
+        self._drift: str | None = None
+        self._reconcile_stop = Event()
+        self._reconcile_thread: Thread | None = None
         self.confirmation_timeout = max(15, int(os.getenv("WANSIM_V2_CONFIRMATION_TIMEOUT", "45")))
         self._resume_confirmation_timers()
+
+    def start_reconciliation(self) -> None:
+        if self._reconcile_thread and self._reconcile_thread.is_alive():
+            return
+        self._reconcile_stop.clear()
+        self._reconcile_thread = Thread(target=self._reconcile_loop, name="wansim-topology-reconcile", daemon=True)
+        self._reconcile_thread.start()
+
+    def stop_reconciliation(self) -> None:
+        self._reconcile_stop.set()
+        if self._reconcile_thread:
+            self._reconcile_thread.join(timeout=2)
+
+    def _reconcile_loop(self) -> None:
+        last_problem = None
+        while not self._reconcile_stop.is_set():
+            try:
+                result = self.reconcile_active()
+                problem = str(result["errors"]) if result["status"] in {"blocked", "failed"} else None
+            except Exception as error:
+                problem = str(error)
+            if problem and problem != last_problem:
+                LOGGER.warning("No se pudo recuperar la topología activa: %s", problem)
+            last_problem = problem
+            self._reconcile_stop.wait(30)
+
+    def reconcile_active(self) -> dict:
+        if not self._deployment_lock.acquire(blocking=False):
+            return {"status": "busy"}
+        try:
+            active = self.repository.active_configuration()
+            deployment = self.repository.latest_activation(active.id) if active else None
+            if (
+                not deployment or deployment.status == "AWAITING_CONFIRMATION"
+                or deployment.result.get("mode") != "host" or self.agent.execution_mode != "host"
+            ):
+                self._drift = None
+                return {"status": "skipped"}
+            preflight = deployment.result.get("preflight") or {}
+            approved = preflight.get("protected_interfaces", []) if deployment.result.get("management_confirmed_at") else []
+            client_ip = (preflight.get("management") or {}).get("client_ip") or None
+            result = self.agent.reconcile(active.config, approved, self._drift == deployment.id, client_ip=client_ip)
+            status = result["status"]
+            self._drift = deployment.id if status in {"drift", "blocked", "failed"} else None
+            if status == "recovered":
+                self.repository.audit("system", "system", "topology.recovered", active.id, {"errors": result["errors"]})
+                LOGGER.info("Topología activa recuperada: %s", active.id)
+            return result
+        finally:
+            self._deployment_lock.release()
 
     def plan(self, configuration: ConfigurationRecord) -> list[dict]:
         return [action.model_dump() for action in self.agent.plan(configuration.config)]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-for _ in {1..50}; do
+for _ in {1..200}; do
   if [[ -S /run/wansim/agent.sock ]]; then
     chgrp wansim /run/wansim/agent.sock
     chmod 0660 /run/wansim/agent.sock

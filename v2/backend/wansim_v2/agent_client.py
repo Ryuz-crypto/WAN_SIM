@@ -4,7 +4,6 @@ import json
 import os
 import secrets
 import time
-from pathlib import Path
 from typing import Iterable
 
 import httpx
@@ -32,7 +31,7 @@ class RemoteNetworkAgent:
     def execution_mode(self) -> str:
         return self._request("GET", "/v1/health")["execution_mode"]
 
-    def _request(self, method: str, path: str, payload: dict | None = None) -> dict | list:
+    def _request(self, method: str, path: str, payload: dict | None = None, *, timeout: float | None = None) -> dict | list:
         body = b"" if payload is None else json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
         timestamp = str(int(time.time()))
         nonce = secrets.token_hex(16)
@@ -44,7 +43,8 @@ class RemoteNetworkAgent:
         if body:
             headers["Content-Type"] = "application/json"
         try:
-            response = self.client.request(method, path, content=body, headers=headers)
+            options = {"timeout": timeout} if timeout is not None else {}
+            response = self.client.request(method, path, content=body, headers=headers, **options)
         except httpx.HTTPError as error:
             raise RuntimeError(f"No se pudo contactar al agente por {self.socket_path}: {error}") from error
         if response.status_code == 409:
@@ -113,6 +113,12 @@ class RemoteNetworkAgent:
         return self._request("POST", "/v1/verify", {
             "config": config.model_dump(mode="json", by_alias=True), "management": management or {},
         })  # type: ignore[return-value]
+
+    def reconcile(self, config: TopologyConfig, approved: list[str], repair: bool, *, client_ip: str | None = None) -> dict:
+        return self._request("POST", "/v1/reconcile", {
+            "config": config.model_dump(mode="json", by_alias=True),
+            "approved": approved, "repair": repair, "client_ip": client_ip,
+        }, timeout=120)  # type: ignore[return-value]
 
     def cleanup_conflicts(self, previous: Iterable[CommandAction], current: Iterable[CommandAction]) -> list[dict]:
         return self._request("POST", "/v1/cleanup-conflicts", {"previous": self._actions(previous), "current": self._actions(current)})  # type: ignore[return-value]
@@ -186,7 +192,5 @@ def network_agent_from_environment() -> NetworkAgent | RemoteNetworkAgent:
     socket_path = os.getenv("WANSIM_V2_AGENT_SOCKET", "")
     token = os.getenv("WANSIM_V2_AGENT_TOKEN", "")
     if socket_path:
-        if not Path(socket_path).exists():
-            raise RuntimeError(f"El socket configurado del agente no existe: {socket_path}")
         return RemoteNetworkAgent(socket_path, token)
     return NetworkAgent(CommandRunner())

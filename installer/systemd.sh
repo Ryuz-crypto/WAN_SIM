@@ -48,6 +48,5 @@ install_managed_source() {
 }
 
 start_wansim_services() {
-  systemctl restart wansim-agent.service
-  systemctl restart wansim-control-plane.service
+  systemctl restart wansim-agent.service wansim-control-plane.service
 }

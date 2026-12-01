@@ -237,8 +237,10 @@ class ConfigRepository:
     def get_deployment(self, deployment_id: str) -> DeploymentRecord | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM deployments WHERE id = ?", (deployment_id,)).fetchone()
-        if not row:
-            return None
+        return self._to_deployment(row) if row else None
+
+    @staticmethod
+    def _to_deployment(row: sqlite3.Row) -> DeploymentRecord:
         return DeploymentRecord(
             id=row["id"], configuration_id=row["configuration_id"], status=row["status"],
             plan=json.loads(row["plan"]), result=json.loads(row["result"]),
@@ -253,14 +255,17 @@ class ConfigRepository:
     def list_deployments(self, limit: int = 50) -> list[DeploymentRecord]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM deployments ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-        return [
-            DeploymentRecord(
-                id=row["id"], configuration_id=row["configuration_id"], status=row["status"],
-                plan=json.loads(row["plan"]), result=json.loads(row["result"]),
-                created_at=row["created_at"], updated_at=row["updated_at"],
-            )
-            for row in rows
-        ]
+        return [self._to_deployment(row) for row in rows]
+
+    def latest_activation(self, configuration_id: str) -> DeploymentRecord | None:
+        with self.connection() as connection:
+            row = connection.execute(
+                """SELECT * FROM deployments WHERE configuration_id=?
+                   AND status IN ('APPLIED', 'RESTORED', 'AWAITING_CONFIRMATION')
+                   ORDER BY created_at DESC LIMIT 1""",
+                (configuration_id,),
+            ).fetchone()
+        return self._to_deployment(row) if row else None
 
     def sqlite_integrity(self) -> str:
         with self.connection() as connection:
