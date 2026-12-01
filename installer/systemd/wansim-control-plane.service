@@ -1,6 +1,7 @@
 [Unit]
 Description=WAN_SIM 2 control plane
 Requires=docker.service wansim-agent.service
+PartOf=docker.service wansim-agent.service
 After=docker.service wansim-agent.service network-online.target
 Wants=network-online.target
 
@@ -14,6 +15,8 @@ ExecReload=/usr/local/libexec/wansim-compose restart
 ExecStop=/usr/local/libexec/wansim-compose down
 TimeoutStartSec=600
 TimeoutStopSec=120
+Restart=on-failure
+RestartSec=10s
 StandardOutput=append:/var/log/wansim/control-plane.log
 StandardError=append:/var/log/wansim/control-plane.log
 

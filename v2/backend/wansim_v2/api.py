@@ -15,7 +15,7 @@ from .models import (AppearanceSettings, ConfigurationCreate, ConfigurationPurge
                      LoginRequest, PacketCaptureRequest, PasswordChange, RecoveryRequest, ServiceRestartRequest, SnapshotDeleteRequest, TelegramBotCreate, TelegramDiscoveryRequest,
                      TelegramBotCreated, TelegramBotRecord, TelegramBotUpdate, TelegramDeliveryRequest,
                      TelegramWebhookSyncRequest, TlsInstallRequest, UpdateApplyRequest, UserCreate, UserRole, UserUpdate)
-from .agent_client import network_agent_from_environment
+from .agent_client import RemoteNetworkAgent, network_agent_from_environment
 from .network import NetworkAgent
 from .operations import OperationsService
 from .repository import ConfigRepository
@@ -60,12 +60,15 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     app.state.auth = auth
 
     @app.on_event("startup")
-    def start_telegram_polling() -> None:
+    def start_background_services() -> None:
+        if isinstance(service.agent, RemoteNetworkAgent):
+            service.start_reconciliation()
         if os.getenv("WANSIM_TELEGRAM_POLLING", "1") != "0":
             telegram.start_polling()
 
     @app.on_event("shutdown")
-    def stop_telegram_polling() -> None:
+    def stop_background_services() -> None:
+        service.stop_reconciliation()
         telegram.stop_polling()
 
     def session_token(request: Request) -> str | None:
@@ -106,7 +109,11 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
 
     @app.get("/health")
     def health() -> dict:
-        return {"ok": True, "version": app.version, "execution_mode": service.agent.execution_mode, "users_configured": repository.has_users()}
+        try:
+            execution_mode = service.agent.execution_mode
+        except RuntimeError:
+            raise HTTPException(status_code=503, detail="El agente de WAN_SIM aún no está disponible.") from None
+        return {"ok": True, "version": app.version, "execution_mode": execution_mode, "users_configured": repository.has_users()}
 
     @app.post("/api/v2/auth/login")
     def login(payload: LoginRequest, request: Request, response: Response) -> dict:

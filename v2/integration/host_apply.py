@@ -144,6 +144,17 @@ def main() -> None:
                 "nat_rules": 2,
                 "forward_rules": 4,
             }
+            command("ip", "link", "del", "v1_100")
+            command("iptables", "-t", "nat", "-D", "POSTROUTING", "-j", "WANSIM_POSTROUTING")
+            service = DeploymentService(ConfigRepository(Path(state) / "state.db"), agent)
+            assert service.reconcile_active()["status"] == "drift"
+            recovered_nat = service.reconcile_active()
+            assert recovered_nat["status"] == "recovered", recovered_nat
+            assert has_address("v1_100", "10.254.10.1/24")
+            assert succeeds("iptables", "-t", "nat", "-C", "POSTROUTING", "-j", "WANSIM_POSTROUTING")
+            assert repository.get_deployment(deployed.id).status == "APPLIED"
+            report["checks"]["reconcile_nat"] = {"status": "recovered", "vlan": True, "nat_jump": True}
+
             netem = agent.apply_netem("wslan2", 40, 5, 1)
             assert netem["ok"], netem
             assert "netem" in output("tc", "qdisc", "show", "dev", "wslan2")
@@ -177,6 +188,12 @@ def main() -> None:
                 "stp_enabled": True,
                 "management_guard_confirmed": management_guard,
             }
+            command("ip", "link", "del", "br_wan1")
+            assert service.reconcile_active()["status"] == "drift"
+            recovered_bridge = service.reconcile_active()
+            assert recovered_bridge["status"] == "recovered", recovered_bridge
+            assert agent.verify(bridge_config)["ok"], "El bridge restaurado no coincide con la configuración"
+            report["checks"]["reconcile_bridge"] = {"status": "recovered", "stp_and_ports": True}
 
             snapshot = next(item for item in repository.list_snapshots() if item["configuration_id"] == configuration.id)
             assert snapshot["integrity"], snapshot

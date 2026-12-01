@@ -117,6 +117,14 @@ def verify(payload: dict) -> dict:
     return agent.verify(config_from(payload), payload.get("management"))
 
 
+@app.post("/v1/reconcile")
+def reconcile(payload: dict) -> dict:
+    with exclusive_operation():
+        return agent.reconcile(
+            config_from(payload), payload["approved"], payload["repair"] is True, client_ip=payload.get("client_ip"),
+        )
+
+
 @app.post("/v1/cleanup-conflicts")
 def cleanup_conflicts(payload: dict) -> list[dict]:
     with exclusive_operation():

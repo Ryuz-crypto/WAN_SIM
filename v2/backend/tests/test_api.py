@@ -66,6 +66,7 @@ class ManagementRunner(CommandRunner):
         self.commands: list[list[str]] = []
         self.addresses = {"wan0": {"192.0.2.2"}, "lan0": set()}
         self.routes = [{"dst": "default", "gateway": "192.0.2.1", "dev": "wan0", "metric": 100}]
+        self.forwarding = "0"
 
     def run(self, command: list[str], **_: object):
         from wansim_v2.network import CommandResult
@@ -77,6 +78,8 @@ class ManagementRunner(CommandRunner):
             self.addresses.setdefault(command[-1], set()).discard(command[3].split("/")[0])
         elif command[:4] == ["ip", "route", "replace", "default"]:
             self.routes = [{"dst": "default", "gateway": command[5], "dev": command[7], "metric": int(command[9])}]
+        elif command[:2] == ["sysctl", "-w"]:
+            self.forwarding = command[2].split("=")[1]
         return CommandResult(True, command, "ok")
 
     def probe(self, command: list[str], **_: object):
@@ -103,7 +106,7 @@ class ManagementRunner(CommandRunner):
         if command[:2] == ["systemctl", "is-active"]:
             return CommandResult(False, command, "inactive")
         if command[:3] == ["sysctl", "-n", "net.ipv4.ip_forward"]:
-            return CommandResult(True, command, "0")
+            return CommandResult(True, command, self.forwarding)
         if command[:2] == ["tc", "qdisc"]:
             return CommandResult(True, command, "")
         return CommandResult(False, command, "missing")

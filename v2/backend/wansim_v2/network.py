@@ -20,6 +20,12 @@ from .github_updates import GitHubUpdateError, GitHubUpdates, RELEASE_PATTERN
 from .models import CommandAction, LanMode, Topology, TopologyConfig, WanAddressing
 
 
+MANAGED_FIREWALL_CHAINS = (
+    ("nat", "WANSIM_POSTROUTING", "POSTROUTING"),
+    ("filter", "WANSIM_FORWARD", "FORWARD"),
+)
+
+
 @dataclass
 class CommandResult:
     ok: bool
@@ -94,6 +100,7 @@ class NetworkAgent:
                 stats = item.get("stats64", {})
                 items.append({
                     "name": item["ifname"], "mac": item.get("address", ""), "state": item.get("operstate", "UNKNOWN"),
+                    "admin_up": "UP" in item["flags"] if "flags" in item else None,
                     "ips": ip_map.get(item.get("ifname"), []),
                     "rx_bytes": stats.get("rx", {}).get("bytes", 0), "tx_bytes": stats.get("tx", {}).get("bytes", 0),
                     "is_management": item["ifname"] in management,
@@ -278,7 +285,7 @@ class NetworkAgent:
         if self.runner.mode != "host":
             return CommandResult(True, command, "dry-run"), True
         changed = False
-        for table, chain, parent in (("nat", "WANSIM_POSTROUTING", "POSTROUTING"), ("filter", "WANSIM_FORWARD", "FORWARD")):
+        for table, chain, parent in MANAGED_FIREWALL_CHAINS:
             if not self.runner.probe(["iptables", "-t", table, "-S", chain]).ok:
                 result = self.runner.run(["iptables", "-t", table, "-N", chain])
                 if not result.ok:
@@ -341,6 +348,7 @@ class NetworkAgent:
             return {"ok": True, "mode": "dry-run", "message": "Plan validado; no se modificó el host."}
         interface_items = self.interfaces()
         interfaces = {item["name"] for item in interface_items}
+        admin_down = {item["name"] for item in interface_items if item.get("admin_up") is False}
         addresses = {item["name"]: set(item["ips"]) for item in interface_items}
         required: set[str] = set()
         errors: list[str] = []
@@ -350,6 +358,12 @@ class NetworkAgent:
         except json.JSONDecodeError:
             routes = []
         if config.topology == Topology.NAT and config.l3:
+            forwarding = self.runner.probe(["sysctl", "-n", "net.ipv4.ip_forward"])
+            if not forwarding.ok or forwarding.output.strip() != "1":
+                errors.append("IPv4 forwarding deshabilitado")
+            for table, chain, parent in MANAGED_FIREWALL_CHAINS:
+                if not self.runner.probe(["iptables", "-t", table, "-C", parent, "-j", chain]).ok:
+                    errors.append(f"Cadena {chain} sin anclaje en {parent}")
             for index, link in enumerate(config.l3.links, start=1):
                 required.update((link.wan, link.lan))
                 if link.wan_mode == WanAddressing.MANUAL and (link.wan_cidr or "").split("/")[0] not in addresses.get(link.wan, set()):
@@ -367,6 +381,8 @@ class NetworkAgent:
                         expected_link = ["ip", "link", "add", "link", link.lan, "name", interface, "type", "vlan", "id", str(vlan_id)]
                         if interface in interfaces and not self._existing_link_matches(expected_link, interface):
                             errors.append(f"VLAN {interface} no corresponde a {link.lan} ID {vlan_id}")
+                        if interface in admin_down:
+                            errors.append(f"VLAN {interface} deshabilitada")
                     expected = f"{config.l3.segment}.{link.base_octet + offset}.1"
                     if expected not in addresses.get(interface, set()):
                         errors.append(f"LAN {interface} sin dirección {expected}")
@@ -403,12 +419,69 @@ class NetworkAgent:
                         errors.append(f"{member} no pertenece a {bridge}")
                 if stp_states.get(bridge) != 1:
                     errors.append(f"STP inactivo en {bridge}")
+                if bridge in admin_down:
+                    errors.append(f"Bridge {bridge} deshabilitado")
         missing = sorted(required - interfaces)
         errors.extend(f"Interfaz ausente: {name}" for name in missing)
         management_check = self.verify_management_path(management or {})
         if not management_check["ok"]:
             errors.extend(management_check["errors"])
         return {"ok": not errors, "mode": "host", "missing_interfaces": missing, "errors": errors, "management": management_check}
+
+    def reconcile(self, config: TopologyConfig, approved: list[str], repair: bool, *, client_ip: str | None = None) -> dict:
+        """Repair an applied topology without removing conflicting resources."""
+        if self.execution_mode != "host":
+            return {"status": "skipped"}
+        verification = self.verify(config)
+        if verification["ok"]:
+            return {"status": "healthy"}
+        if not repair:
+            return {"status": "drift", "errors": verification["errors"]}
+
+        preflight = self.preflight(config, client_ip)
+        if not preflight["ok"]:
+            return {"status": "blocked", "errors": preflight["missing_interfaces"]}
+        # A WAN can acquire a default route from the active NAT configuration.
+        managed_wans = {link.wan for link in config.l3.links} if config.l3 else set()
+        unapproved = set(preflight["protected_interfaces"]) - set(approved) - managed_wans
+        if unapproved:
+            return {"status": "blocked", "errors": [f"Interfaces de administración: {', '.join(sorted(unapproved))}"]}
+
+        snapshot = self.snapshot()
+        try:
+            links = {item["ifname"]: item for item in json.loads(snapshot["network"]["links"])}
+            ipv4 = self._ipv4_map(json.loads(snapshot["network"]["addresses"]))
+        except (KeyError, TypeError, ValueError):
+            return {"status": "blocked", "errors": ["No se pudo inspeccionar el estado de los enlaces."]}
+        actions = []
+        for action in self.plan(config):
+            name = self._created_link_name(action)
+            if name and name in links and not self._existing_link_matches(action.command, name):
+                return {"status": "blocked", "errors": [f"La interfaz {name} existe con otra definición."]}
+            command = action.command
+            if command == ["wansim-agent", "dhcp", "disable"]:
+                continue
+            if command[:3] == ["ip", "link", "set"] and command[4:5] == ["master"]:
+                member, bridge = command[3], command[5]
+                master = links.get(member, {}).get("master")
+                if master == bridge:
+                    continue
+                if master:
+                    return {"status": "blocked", "errors": [f"{member} pertenece a {master}."]}
+            if command[:1] == ["dhclient"] and ipv4.get(command[1]):
+                continue
+            actions.append(action)
+        try:
+            outcome = self.apply(actions, config)
+            repaired = self.verify(config, preflight["management"])
+            if repaired["ok"]:
+                return {"status": "recovered", "errors": verification["errors"]}
+            errors = repaired["errors"]
+        except ApplyError as error:
+            outcome = error.outcome
+            errors = [str(error)]
+        reverted = self.rollback(outcome.applied_actions, snapshot, actions)
+        return {"status": "failed", "errors": errors, "rollback": reverted}
 
     def preflight(self, config: TopologyConfig, client_ip: str | None = None) -> dict:
         """Inspect selected interfaces and management routing before a transaction."""
@@ -1042,7 +1115,7 @@ class NetworkAgent:
     def _remove_new_managed_chains(self, snapshot: str) -> list[dict]:
         """Delete nft/legacy chains that did not exist before the transaction."""
         results: list[dict] = []
-        for table, chain, parent in (("nat", "WANSIM_POSTROUTING", "POSTROUTING"), ("filter", "WANSIM_FORWARD", "FORWARD")):
+        for table, chain, parent in MANAGED_FIREWALL_CHAINS:
             if any(line.startswith(f":{chain} ") for line in snapshot.splitlines()):
                 continue
             table_state = self.runner.probe(["iptables-save", "-t", table])
