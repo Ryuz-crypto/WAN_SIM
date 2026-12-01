@@ -33,7 +33,9 @@ Depends: bash, git, curl, sudo
 Description: WAN_SIM 2 transactional network simulator installer
  Installs a versioned WAN_SIM payload. Run sudo wansim-install install to deploy.
 EOF
-  dpkg-deb --root-owner-group --build "$stage" "$OUT/wansim_${deb_version}_all.deb"
+  # GitHub release assets replace tildes in filenames. Preserve the Debian
+  # prerelease ordering in the package metadata.
+  dpkg-deb --root-owner-group --build "$stage" "$OUT/wansim_${RELEASE_VERSION}_all.deb"
 }
 
 build_rpm() {

@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      checksums_for_tag:
+        description: Regenerar SHA256SUMS a partir de los paquetes ya publicados en esta etiqueta
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -12,6 +17,7 @@ permissions:
 
 jobs:
   packages:
+    if: github.event_name != 'workflow_dispatch' || inputs.checksums_for_tag == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -53,3 +59,20 @@ jobs:
             [[ -z "$asset" ]] || gh release delete-asset "$GITHUB_REF_NAME" "$asset" --yes
           done
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+  publish-checksums:
+    if: github.event_name == 'workflow_dispatch' && inputs.checksums_for_tag != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify and publish checksums for existing packages
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.checksums_for_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]
+          mkdir dist
+          cd dist
+          gh release download "$RELEASE_TAG" --pattern '*.deb' --pattern '*.rpm'
+          sha256sum -- *.deb *.rpm > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release upload "$RELEASE_TAG" SHA256SUMS --clobber
