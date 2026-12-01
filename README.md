@@ -11,7 +11,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 
 **Versión estable recomendada:** [`v4.2.0-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v4.2.0-stable). Incluye diagramas técnicos y humanos responsivos, telemetría enfocada, guía de versiones y el botón oficial de patrocinio.
 
-**Versión candidata en `main`:** [`v5.0.1-rc.1`](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v5.0.1-rc.1). Incluye las correcciones de la migración a módulos y permite actualizar desde el repositorio privado con un token de lectura.
+**Versión candidata en `main`:** [`v5.0.1-rc.2`](https://github.com/Ryuz-crypto/WAN_SIM/releases/tag/v5.0.1-rc.2). Mejora el arranque del panel y recupera la topología activa Bridge o L3/NAT si se pierde del kernel.
 
 **Versiones estables anteriores:** [`v3.0.1-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v3.0.1-stable), [`v2.0.13-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v2.0.13-stable) y [`v1.119-stable`](https://github.com/Ryuz-crypto/WAN_SIM/tree/v1.119-stable)
 
@@ -23,7 +23,7 @@ Simulador WAN para Linux con soporte L3/NAT, Bridge L2, VLAN, puertos LAN sin et
 | Estable V4 anterior conservada | `v4.1.0-stable` | `sudo ./install-v2.sh install` |
 | Estable V3 conservada | `v3.0.1-stable` | `sudo ./install-v2.sh install` |
 | Estable V2 conservada | `v2.0.13-stable` | `sudo ./install-v2.sh install` |
-| Candidata v5 con actualizaciones autenticadas | `v5.0.1-rc.1` | `sudo ./install-v2.sh install` |
+| Candidata v5 con recuperación de topología y actualizaciones autenticadas | `v5.0.1-rc.2` | `sudo ./install-v2.sh install` |
 | Compatibilidad con el dashboard clásico | `v1.119-stable` | `./WANsim2.sh` |
 
 V2, V3 y V4 comienzan en modo seguro `dry-run`. Si conservas V1, instala cada versión en un directorio o máquina diferente.
@@ -254,7 +254,7 @@ Si la instalación está en `dry-run`, usa la CLI en el host para aplicar una ac
 
 El token se guarda en el host con permisos exclusivos de root y queda fuera de los respaldos y paquetes de soporte. Si restauras WAN_SIM en otro host, configura allí el token. Las actualizaciones desde un repositorio público pueden funcionar sin credencial.
 
-Desde una instalación anterior, descarga el checkout de `v5.0.1-rc.1` con tu acceso a GitHub, ejecuta `sudo ./install-v2.sh update --non-interactive` allí y configura el token después.
+Desde una instalación anterior, descarga el checkout de `v5.0.1-rc.2` con tu acceso a GitHub, ejecuta `sudo ./install-v2.sh update --non-interactive` allí y configura el token después.
 
 ## Operación Básica De V2
 

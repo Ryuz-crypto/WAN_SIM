@@ -1,6 +1,6 @@
 # Project Structure
 
-Version `5.0.0` turned the V1 monolith into function-based modules under `lib/`. The `5.0.1-rc.1` candidate adds authenticated upgrades from the private repository. Version `4.2.0-stable` remains the recommended production release. `v4.1.0-stable`, `v3.0.1-stable`, `v2.0.13-stable` and `v1.119-stable` remain available as previous stable releases. `WANsim2.sh` remains the V1 entrypoint and `install-v2.sh` is the all-in-one lifecycle command for V2 and later versions.
+Version `5.0.0` turned the V1 monolith into function-based modules under `lib/`. Version `5.0.1-rc.1` added authenticated upgrades from the private repository. The `5.0.1-rc.2` candidate recovers the active topology and coordinates agent and control-plane restarts. Version `4.2.0-stable` remains the recommended production release. `v4.1.0-stable`, `v3.0.1-stable`, `v2.0.13-stable` and `v1.119-stable` remain available as previous stable releases. `WANsim2.sh` remains the V1 entrypoint and `install-v2.sh` is the all-in-one lifecycle command for V2 and later versions.
 
 Current layout:
 
