@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .github_updates import RELEASE_PATTERN
+
 
 class Topology(str, Enum):
     NAT = "nat"
@@ -169,7 +171,7 @@ class InterfaceActionRequest(BaseModel):
 
 
 class UpdateApplyRequest(BaseModel):
-    version: str = Field(pattern=r"^v(?:[2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)$")
+    version: str = Field(pattern=RELEASE_PATTERN)
     confirmation: str = Field(min_length=8, max_length=160)
 
 

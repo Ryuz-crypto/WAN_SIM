@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from wansim_v2.api import create_app
+from wansim_v2.github_updates import GitHubUpdates
 from wansim_v2.models import UpdateApplyRequest
 from wansim_v2.network import CommandRunner, NetworkAgent
 from wansim_v2.telegram import TelegramGateway
@@ -135,19 +136,6 @@ class StickyNftChainRunner(CommandRunner):
             return CommandResult(True, command, "[]")
         return CommandResult(False, command, "missing")
 
-
-class ReleaseRunner(ManagementRunner):
-    def probe(self, command: list[str], **kwargs: object):
-        from wansim_v2.network import CommandResult
-
-        if command[:4] == ["git", "ls-remote", "--tags", "--refs"]:
-            self.commands.append(command)
-            return CommandResult(True, command, "\n".join([
-                "abc\trefs/tags/v2.0.13-stable",
-                "def\trefs/tags/v3.0.0-stable",
-                "ghi\trefs/tags/v4.0.0-beta.2",
-            ]))
-        return super().probe(command, **kwargs)
 
 
 class RecordingTelegramGateway(TelegramGateway):
@@ -618,16 +606,55 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(client.delete(f"/api/v2/operations/captures/{capture_id}").status_code, 200)
 
     def test_official_v4_update_can_be_checked_and_scheduled(self) -> None:
-        runner = ReleaseRunner()
-        client = TestClient(create_app(Path(self.directory.name) / "release-update", NetworkAgent(runner), api_key=API_KEY), headers=AUTH_HEADERS)
-        releases = client.get("/api/v2/system/releases").json()
-        self.assertEqual(releases["latest"], "v4.0.0-beta.2")
-        self.assertEqual(releases["latest_stable"], "v3.0.0-stable")
-        rejected = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "incorrecta"})
-        self.assertEqual(rejected.status_code, 409)
-        accepted = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "ACTUALIZAR v4.0.0-beta.2"})
-        self.assertEqual(accepted.status_code, 202)
+        runner = ManagementRunner()
+        agent = NetworkAgent(runner)
+        client = TestClient(create_app(Path(self.directory.name) / "release-update", agent, api_key=API_KEY), headers=AUTH_HEADERS)
+        tags = "\n".join(["abc\trefs/tags/v3.0.0-stable", "def\trefs/tags/v4.0.0-beta.2", "ghi\trefs/tags/v5.0.0"])
+        with patch.object(agent.github_updates, "tags", return_value=tags):
+            releases = client.get("/api/v2/system/releases").json()
+            self.assertEqual(releases["latest"], "v5.0.0")
+            self.assertEqual(releases["latest_stable"], "v3.0.0-stable")
+            rejected = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "incorrecta"})
+            self.assertEqual(rejected.status_code, 409)
+            accepted = client.post("/api/v2/system/update", json={"version": "v4.0.0-beta.2", "confirmation": "ACTUALIZAR v4.0.0-beta.2"})
+            self.assertEqual(accepted.status_code, 202)
         self.assertTrue(any(command[:1] == ["systemd-run"] for command in runner.commands))
+
+    def test_github_token_is_admin_only_and_requires_https_to_save(self) -> None:
+        agent = NetworkAgent()
+        agent.github_updates = GitHubUpdates(Path(self.directory.name) / "installer" / "github-token")
+        app = create_app(Path(self.directory.name) / "private-updates", agent, api_key=API_KEY)
+        path = "/api/v2/system/github-token"
+        token = "fixture_github_pat_read_only"
+        https = TestClient(app, base_url="https://testserver", headers=AUTH_HEADERS)
+        anonymous = TestClient(app, base_url="https://testserver")
+        with patch.dict(os.environ, {"WANSIM_HTTPS_MODE": "off"}):
+            http = TestClient(app, headers=AUTH_HEADERS)
+            self.assertEqual(http.get(path).json(), {"configured": False, "can_set": False})
+            self.assertEqual(http.put(path, json={"token": token}).status_code, 403)
+            self.assertEqual(http.get(path, headers={"X-Forwarded-Proto": "https"}).json()["can_set"], False)
+            self.assertEqual(anonymous.put(path, json={"token": token}).status_code, 401)
+        with patch.dict(os.environ, {"WANSIM_HTTPS_MODE": "self-signed"}):
+            self.assertTrue(http.get(path, headers={"X-Forwarded-Proto": "https"}).json()["can_set"])
+            self.assertFalse(http.get(path).json()["can_set"])
+        https.post("/api/v2/auth/users", json={
+            "username": "viewer", "password": "viewer-password-1234", "role": "viewer",
+        })
+        login = anonymous.post("/api/v2/auth/login", json={
+            "username": "viewer", "password": "viewer-password-1234",
+        }).json()
+        self.assertEqual(anonymous.put(path, headers={"Authorization": f"Bearer {login['token']}"}, json={"token": token}).status_code, 403)
+
+        with patch.object(agent.github_updates, "_git", return_value="abc\tHEAD") as git:
+            response = https.put(path, json={"token": token})
+            self.assertEqual(response.json(), {"configured": True, "can_set": True})
+            self.assertEqual(git.call_args.kwargs["token"], token)
+        invalid = https.put(path, json={"token": token + "\n"})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertNotIn(token, invalid.text)
+        self.assertEqual(https.get(path).json(), {"configured": True, "can_set": True})
+        self.assertNotIn(token, https.get("/api/v2/audit/events").text)
+        self.assertEqual(https.delete(path).json(), {"configured": False, "can_set": True})
 
     def test_update_contract_accepts_future_major_versions(self) -> None:
         payload = UpdateApplyRequest(version="v10.2.3-rc.4", confirmation="ACTUALIZAR v10.2.3-rc.4")

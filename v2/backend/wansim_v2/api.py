@@ -7,6 +7,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .auth import AuthService
@@ -34,6 +35,13 @@ def request_client_ip(request: Request) -> str | None:
     except ValueError:
         return None
     return str(parsed) if parsed.version == 4 else None
+
+
+def github_token_https(request: Request) -> bool:
+    behind_managed_tls = os.getenv("WANSIM_HTTPS_MODE") in {"self-signed", "pem", "pfx", "der"}
+    return request.url.scheme == "https" or (
+        behind_managed_tls and request.headers.get("X-Forwarded-Proto") == "https"
+    )
 
 
 def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, telegram_gateway: TelegramGateway | None = None, api_key: str | None = None) -> FastAPI:
@@ -273,6 +281,37 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     def release_status(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
         return operations.release_status()
+
+    @app.get("/api/v2/system/github-token")
+    def github_token_status(request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        return {**service.agent.github_token_status(), "can_set": github_token_https(request)}
+
+    @app.put("/api/v2/system/github-token")
+    async def set_github_token(request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        if not github_token_https(request):
+            raise HTTPException(status_code=403, detail="Configura el token por HTTPS o con sudo wansim github-token set.")
+        try:
+            payload = await request.json()
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("token"), str):
+            raise HTTPException(status_code=422, detail="El formato del token de GitHub no es válido.")
+        result = await run_in_threadpool(service.agent.configure_github_token, payload["token"])
+        if not result.get("ok"):
+            raise HTTPException(status_code=422, detail=result["error"])
+        audit(request, "system.github_token_set", "github")
+        return {"configured": True, "can_set": True}
+
+    @app.delete("/api/v2/system/github-token")
+    def clear_github_token(request: Request) -> dict:
+        require_role(request, UserRole.ADMIN)
+        result = service.agent.configure_github_token(None)
+        if not result.get("ok"):
+            raise HTTPException(status_code=409, detail=result["error"])
+        audit(request, "system.github_token_clear", "github")
+        return {"configured": False, "can_set": github_token_https(request)}
 
     @app.post("/api/v2/system/update", status_code=status.HTTP_202_ACCEPTED)
     def apply_update(payload: UpdateApplyRequest, request: Request) -> dict:

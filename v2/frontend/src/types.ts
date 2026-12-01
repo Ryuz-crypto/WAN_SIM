@@ -64,6 +64,7 @@ export type ReleaseStatus = {
   ok: boolean; current: string; latest?: string; latest_stable?: string; update_available?: boolean
   releases: string[]; error?: string
 }
+export type GitHubTokenStatus = { configured: boolean; can_set: boolean }
 export type AppearanceSettings = {
   primary: string; secondary: string; header: string; background: string; surface: string; text: string
   icon: 'router' | 'network' | 'gauge' | 'workflow'; font: 'system' | 'humanist' | 'technical' | 'mono'

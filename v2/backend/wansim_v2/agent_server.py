@@ -195,6 +195,26 @@ def releases() -> dict:
     return agent.release_status()
 
 
+@app.get("/v1/github-token")
+def github_token_status() -> dict:
+    return agent.github_token_status()
+
+
+@app.put("/v1/github-token")
+def set_github_token(payload: dict) -> dict:
+    token = payload.get("token")
+    if not isinstance(token, str):
+        return {"ok": False, "error": "El formato del token de GitHub no es válido."}
+    with exclusive_operation():
+        return agent.configure_github_token(token)
+
+
+@app.delete("/v1/github-token")
+def clear_github_token() -> dict:
+    with exclusive_operation():
+        return agent.configure_github_token(None)
+
+
 @app.post("/v1/update")
 def update(payload: dict) -> dict:
     with exclusive_operation():

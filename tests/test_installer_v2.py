@@ -21,10 +21,10 @@ class InstallerStructureTests(unittest.TestCase):
     def test_update_nomenclature_is_open_for_future_major_versions(self) -> None:
         updater = (ROOT / "installer" / "update.sh").read_text(encoding="utf-8")
         models = (ROOT / "v2" / "backend" / "wansim_v2" / "models.py").read_text(encoding="utf-8")
-        network = (ROOT / "v2" / "backend" / "wansim_v2" / "network.py").read_text(encoding="utf-8")
+        github = (ROOT / "v2" / "backend" / "wansim_v2" / "github_updates.py").read_text(encoding="utf-8")
         self.assertIn("[1-9][0-9]+", updater)
-        self.assertIn("[1-9][0-9]+", models)
-        self.assertIn("[1-9][0-9]+", network)
+        self.assertIn("pattern=RELEASE_PATTERN", models)
+        self.assertIn("[1-9][0-9]+", github)
         self.assertNotIn("v[234]", models)
 
     def test_entrypoint_sources_every_required_module(self) -> None:
