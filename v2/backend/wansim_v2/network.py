@@ -16,6 +16,7 @@ from typing import Iterable
 from uuid import uuid4
 
 from . import __version__
+from .github_updates import GitHubUpdateError, GitHubUpdates, RELEASE_PATTERN
 from .models import CommandAction, LanMode, Topology, TopologyConfig, WanAddressing
 
 
@@ -68,6 +69,7 @@ class NetworkAgent:
 
     def __init__(self, runner: CommandRunner | None = None):
         self.runner = runner or CommandRunner()
+        self.github_updates = GitHubUpdates()
         self._dry_run_captures: dict[str, dict] = {}
 
     @property
@@ -752,13 +754,13 @@ class NetworkAgent:
 
     @staticmethod
     def _release_key(tag: str) -> tuple[int, int, int, int, int]:
-        match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)-(stable|prestable|beta\.(\d+)|rc\.(\d+))", tag)
-        if not match:
+        if not re.fullmatch(RELEASE_PATTERN, tag):
             return (0, 0, 0, 0, 0)
-        channel = match.group(4)
-        rank = 3 if channel == "stable" else 2 if channel.startswith("rc.") else 1
-        serial = int(match.group(5) or match.group(6) or 0)
-        return (int(match.group(1)), int(match.group(2)), int(match.group(3)), rank, serial)
+        version, _, channel = tag[1:].partition("-")
+        major, minor, patch = map(int, version.split("."))
+        channel_name, _, serial = channel.partition(".")
+        rank = {"stable": 4, "": 3, "rc": 2, "prestable": 1, "beta": 1}[channel_name]
+        return (major, minor, patch, rank, int(serial or 0))
 
     def release_status(self) -> dict:
         current = __version__
@@ -768,14 +770,13 @@ class NetworkAgent:
                 current = installed
         except OSError:
             pass
-        result = self.runner.probe([
-            "git", "ls-remote", "--tags", "--refs", "https://github.com/Ryuz-crypto/WAN_SIM.git",
-        ], timeout=25)
-        if not result.ok:
-            return {"ok": False, "current": current, "error": result.output, "releases": []}
+        try:
+            output = self.github_updates.tags()
+        except GitHubUpdateError as error:
+            return {"ok": False, "current": current, "error": str(error), "releases": []}
         tags = sorted({
             line.rsplit("refs/tags/", 1)[-1]
-            for line in result.output.splitlines()
+            for line in output.splitlines()
             if "refs/tags/" in line and self._release_key(line.rsplit("refs/tags/", 1)[-1]) != (0, 0, 0, 0, 0)
         }, key=self._release_key, reverse=True)
         stable = next((tag for tag in tags if tag.endswith("-stable")), "")
@@ -787,10 +788,12 @@ class NetworkAgent:
         }
 
     def schedule_update(self, version: str) -> dict:
-        if not re.fullmatch(r"v(?:[2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+-(stable|prestable|beta\.[0-9]+|rc\.[0-9]+)", version):
+        if not re.fullmatch(RELEASE_PATTERN, version):
             return {"ok": False, "error": "Etiqueta de versión no permitida."}
         available = self.release_status()
-        if not available.get("ok") or version not in available.get("releases", []):
+        if not available.get("ok"):
+            return {"ok": False, "error": available["error"]}
+        if version not in available.get("releases", []):
             return {"ok": False, "error": "La versión no existe entre las etiquetas oficiales publicadas."}
         unit = f"wansim-update-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
         result = self.runner.run([
@@ -798,6 +801,19 @@ class NetworkAgent:
             "/usr/local/bin/wansim", "upgrade", version,
         ])
         return {"ok": result.ok, "mode": self.runner.mode, "unit": unit, "version": version, "output": result.output}
+
+    def github_token_status(self) -> dict:
+        return {"configured": self.github_updates.configured()}
+
+    def configure_github_token(self, token: str | None) -> dict:
+        try:
+            if token is None:
+                self.github_updates.clear_token()
+            else:
+                self.github_updates.set_token(token)
+        except GitHubUpdateError as error:
+            return {"ok": False, "error": str(error)}
+        return {"ok": True, **self.github_token_status()}
 
     def restart_service(self, service: str) -> dict:
         allowed = {

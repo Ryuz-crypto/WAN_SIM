@@ -1,5 +1,5 @@
 import type {
-  AppearanceSettings, AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, Identity, Overview, PacketCapture, PlanReview, ReleaseStatus, TlsStatus,
+  AppearanceSettings, AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, GitHubTokenStatus, Identity, Overview, PacketCapture, PlanReview, ReleaseStatus, TlsStatus,
   HostBackup, RecoverySnapshot, TelegramBot, TelegramBotCreated, TelegramDiscovery, TelegramPermission, User, UserRole,
 } from './types'
 
@@ -84,7 +84,10 @@ export const api = {
   restoreLastKnownGood: (confirmation: string) => request<Deployment>('/api/v2/recovery/last-known-good', { method: 'POST', body: JSON.stringify({ confirmation }) }),
   auditEvents: () => request<AuditEvent[]>('/api/v2/audit/events'),
   releases: () => request<ReleaseStatus>('/api/v2/system/releases'),
-  updateSystem: (version: string, confirmation: string) => request<{ ok: boolean; unit: string; version: string }>('/api/v2/system/update', { method: 'POST', body: JSON.stringify({ version, confirmation }) }),
+  githubTokenStatus: () => request<GitHubTokenStatus>('/api/v2/system/github-token'),
+  setGitHubToken: (token: string) => request<GitHubTokenStatus>('/api/v2/system/github-token', { method: 'PUT', body: JSON.stringify({ token }) }),
+  clearGitHubToken: () => request<GitHubTokenStatus>('/api/v2/system/github-token', { method: 'DELETE' }),
+  updateSystem: (version: string, confirmation: string) => request<{ ok: boolean; unit: string; version: string; mode?: string }>('/api/v2/system/update', { method: 'POST', body: JSON.stringify({ version, confirmation }) }),
   tlsStatus: () => request<TlsStatus>('/api/v2/system/tls'),
   installTls: (payload: { mode: string; certificateData: string; keyData?: string; password?: string; confirmation: string }) => request<{ ok: boolean; restart_scheduled: boolean; certificate?: TlsStatus }>('/api/v2/system/tls', { method: 'POST', body: JSON.stringify(payload), signal: AbortSignal.timeout(120000) }),
   appearance: () => request<AppearanceSettings>('/api/v2/preferences/appearance'),

@@ -19,6 +19,7 @@ uninstall_wansim() {
   rm -rf "$WANSIM_OPT_DIR" "$WANSIM_RUN_DIR"
   systemctl daemon-reload
   if [[ "$WANSIM_PURGE" == "1" ]]; then
+    rm -f -- "$WANSIM_INSTALLER_STATE_DIR/github-token"
     rm -rf "$WANSIM_ETC_DIR" "$WANSIM_DATA_DIR" "$WANSIM_LOG_DIR"
     userdel "$WANSIM_SERVICE_USER" >/dev/null 2>&1 || true
     groupdel "$WANSIM_SERVICE_GROUP" >/dev/null 2>&1 || true

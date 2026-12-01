@@ -158,6 +158,14 @@ class RemoteNetworkAgent:
     def release_status(self) -> dict:
         return self._request("GET", "/v1/releases")  # type: ignore[return-value]
 
+    def github_token_status(self) -> dict:
+        return self._request("GET", "/v1/github-token")  # type: ignore[return-value]
+
+    def configure_github_token(self, token: str | None) -> dict:
+        if token is None:
+            return self._request("DELETE", "/v1/github-token")  # type: ignore[return-value]
+        return self._request("PUT", "/v1/github-token", {"token": token})  # type: ignore[return-value]
+
     def schedule_update(self, version: str) -> dict:
         return self._request("POST", "/v1/update", {"version": version})  # type: ignore[return-value]
 

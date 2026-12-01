@@ -238,6 +238,24 @@ sudo sed -n 's/^WANSIM_V2_API_KEY="\(.*\)"$/\1/p' /etc/wansim/wansim.env
 
 El instalador muestra al final la URL de ReactUI. HTTPS autofirmado está habilitado de forma predeterminada.
 
+## Actualizar desde un repositorio privado
+
+En una versión de WAN_SIM con soporte de token, crea un token personal de GitHub de acceso granular para `Ryuz-crypto/WAN_SIM` con permiso **Contents: Read-only**. En **Sistema → Actualizaciones → Acceso a GitHub**, un administrador puede guardarlo por HTTPS. Desde el host también puedes usar:
+
+```bash
+sudo wansim github-token set
+sudo wansim github-token status
+sudo wansim upgrade <ETIQUETA>
+```
+
+La CLI pide el token de forma oculta. GitHub valida el acceso antes de guardarlo o reemplazarlo. El panel y la CLI usan la misma credencial para consultar y descargar etiquetas. Puedes retirarla con `sudo wansim github-token clear` o en el panel.
+
+Si la instalación está en `dry-run`, usa la CLI en el host para aplicar una actualización.
+
+El token se guarda en el host con permisos exclusivos de root y queda fuera de los respaldos y paquetes de soporte. Si restauras WAN_SIM en otro host, configura allí el token. Las actualizaciones desde un repositorio público pueden funcionar sin credencial.
+
+Para llegar a la primera versión con esta función desde una instalación anterior, descarga el checkout de esa versión con tu acceso a GitHub, ejecuta `sudo ./install-v2.sh update --non-interactive` allí y configura el token después.
+
 ## Operación Básica De V2
 
 ```bash

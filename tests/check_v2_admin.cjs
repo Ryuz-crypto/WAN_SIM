@@ -11,6 +11,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    let githubTokenConfigured = false;
     await page.addInitScript(() => window.sessionStorage.setItem('wansim-api-key', 'browser-test-key'));
     await page.route('http://wansim-admin.test/**', async route => {
       const request = route.request();
@@ -28,6 +29,15 @@ async function main() {
       if (url.pathname === '/api/v2/audit/events') return route.fulfill({ json: [{ id: 'audit-1', actor: 'bootstrap-admin', role: 'admin', action: 'recovery.restore', target: 'snapshot-0001', detail: {}, created_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/auth/users') return route.fulfill({ json: [{ id: 'user-1', username: 'bootstrap-admin', role: 'admin', enabled: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/system/releases') return route.fulfill({ json: { ok: true, current: '5.0.0', latest: 'v5.0.0', latest_stable: 'v5.0.0', update_available: false, releases: ['v5.0.0', 'v4.1.0-stable', 'v3.0.1-stable'] } });
+      if (url.pathname === '/api/v2/system/github-token') {
+        if (request.method() === 'PUT') {
+          assert.deepEqual(request.postDataJSON(), { token: 'fixture_github_pat_read_only' });
+          githubTokenConfigured = true;
+        } else if (request.method() === 'DELETE') {
+          githubTokenConfigured = false;
+        }
+        return route.fulfill({ json: { configured: githubTokenConfigured, can_set: true } });
+      }
       if (url.pathname === '/api/v2/system/tls') return route.fulfill({ json: { installed: true, valid: true, mode: 'pem', subject: 'CN=wansim.test', issuer: 'CN=WAN_SIM CA', expires_at: 'Dec 31 23:59:59 2027 GMT' } });
       if (url.pathname === '/api/v2/preferences/appearance') return route.fulfill({ json: { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Laboratorio seguro', brand_image: '' } });
       const localPath = url.pathname === '/' ? path.join(dist, 'index.html') : path.join(dist, url.pathname);
@@ -68,10 +78,18 @@ async function main() {
     assert.match(await page.locator('.access-grid').innerText(), /recovery.restore/);
     await page.getByRole('button', { name: /Sistema/ }).click();
     await page.getByRole('heading', { name: 'Actualizaciones' }).waitFor();
+    const githubToken = page.getByLabel('Token de GitHub', { exact: true });
+    assert.equal(await githubToken.getAttribute('type'), 'password');
+    await githubToken.fill('fixture_github_pat_read_only');
+    await page.getByRole('button', { name: 'Guardar token' }).click();
+    await page.getByText('Token de GitHub validado y guardado.').waitFor();
+    assert.equal(await githubToken.inputValue(), '');
     await page.getByRole('button', { name: 'Buscar versiones' }).click();
     await page.locator('.release-status dd').getByText('v5.0.0', { exact: true }).first().waitFor();
     await page.getByText('Versión recomendable', { exact: true }).waitFor();
     await page.getByText('RECOMENDADA PARA PRODUCCIÓN', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Eliminar token' }).click();
+    await page.getByText('Token de GitHub eliminado.').waitFor();
     await page.getByText('Emilio Abundis', { exact: true }).waitFor();
     await page.getByRole('button', { name: /HTTPS/ }).click();
     await page.getByRole('heading', { name: 'Certificado HTTPS' }).waitFor();

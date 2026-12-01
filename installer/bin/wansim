@@ -22,6 +22,7 @@ Uso: sudo wansim COMANDO [argumentos]
   restore ARCHIVO.tar.gz         Restauración validada
   update|upgrade ETIQUETA        Actualización desde etiqueta
   rollback-version [ETIQUETA]    Regresa a la versión anterior registrada
+  github-token set|status|clear Gestiona el token de lectura para actualizaciones
   support-bundle [ARCHIVO]       Diagnóstico y logs sanitizados
   repair                         Repara la versión instalada
   enable-host-apply --confirm    Habilita aplicación real
@@ -74,6 +75,13 @@ case "$command" in
   restore) require_cli_root; [[ -n "${1:-}" ]] || die "restore requiere un archivo."; restore_backup "$1"; detect_platform; run_doctor "" ;;
   update|upgrade) require_cli_root; [[ -n "${1:-}" ]] || die "$command requiere una etiqueta."; update_to_release "$1" ;;
   rollback-version) require_cli_root; rollback_version "${1:-}" ;;
+  github-token)
+    require_cli_root
+    case "${1:-}" in
+      set|status|clear) python3 "$SOURCE_DIR/v2/backend/wansim_v2/github_updates.py" "$1" ;;
+      *) die "Usa wansim github-token set, status o clear." ;;
+    esac
+    ;;
   support-bundle) require_cli_root; create_support_bundle "${1:-}" ;;
   repair) require_cli_root; exec "$SOURCE_DIR/install-v2.sh" repair --non-interactive ;;
   enable-host-apply)
