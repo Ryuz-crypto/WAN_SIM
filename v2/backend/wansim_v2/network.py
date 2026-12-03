@@ -52,11 +52,18 @@ class CommandRunner:
         configured = mode or os.getenv("WANSIM_V2_EXECUTION_MODE", "dry-run")
         self.mode = "host" if configured == "host" and os.getenv("WANSIM_V2_ALLOW_HOST_APPLY") == "1" else "dry-run"
 
+    @staticmethod
+    def _with_lock_wait(command: list[str]) -> list[str]:
+        """Docker y otros procesos modifican iptables en paralelo; sin -w el comando falla con exit 4."""
+        if command[:1] == ["iptables"] and "-w" not in command and "--wait" not in command:
+            return [command[0], "-w", "10", *command[1:]]
+        return command
+
     def run(self, command: list[str], *, input_data: str | None = None, timeout: int = 25) -> CommandResult:
         if self.mode != "host":
             return CommandResult(True, command, "dry-run")
         try:
-            process = subprocess.run(command, input=input_data, text=True, capture_output=True, timeout=timeout, check=False)
+            process = subprocess.run(self._with_lock_wait(command), input=input_data, text=True, capture_output=True, timeout=timeout, check=False)
             return CommandResult(process.returncode == 0, command, (process.stdout or process.stderr).strip())
         except (OSError, subprocess.SubprocessError) as error:
             return CommandResult(False, command, str(error))
@@ -64,7 +71,7 @@ class CommandRunner:
     def probe(self, command: list[str], *, timeout: int = 10) -> CommandResult:
         """Read-only commands remain available while mutations are in dry-run mode."""
         try:
-            process = subprocess.run(command, text=True, capture_output=True, timeout=timeout, check=False)
+            process = subprocess.run(self._with_lock_wait(command), text=True, capture_output=True, timeout=timeout, check=False)
             return CommandResult(process.returncode == 0, command, (process.stdout or process.stderr).strip())
         except (OSError, subprocess.SubprocessError) as error:
             return CommandResult(False, command, str(error))
@@ -166,8 +173,17 @@ class NetworkAgent:
             assert config.bridge is not None
             # Docker publishes ReactUI through host forwarding; L2 bridging must not change that global setting.
             actions.append(self._action("dhcp-disable", "apply", "Detener DHCP administrado", ["wansim-agent", "dhcp", "disable"]))
+            # Docker fija FORWARD en DROP y carga br_netfilter: sin una regla explícita, las tramas
+            # que cruzan el bridge L2 se descartan en la cadena FORWARD y el simulador no pasa tráfico.
+            actions.append(self._action("nat-prepare", "prepare", "Preparar cadenas administradas", ["wansim-agent", "nat", "prepare"]))
             for index, pair in enumerate(config.bridge.pairs, start=1):
                 bridge = f"br_wan{index}"
+                for role, member in (("in", pair.input), ("out", pair.output)):
+                    actions.append(self._action(
+                        f"bridge-forward-{role}-{index}", "apply", f"Permitir tráfico L2 de {member} en FORWARD",
+                        ["iptables", "-t", "filter", "-A", "WANSIM_FORWARD", "-m", "physdev", "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT"],
+                        ["iptables", "-t", "filter", "-D", "WANSIM_FORWARD", "-m", "physdev", "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT"],
+                    ))
                 actions.extend([
                     self._action(f"bridge-create-{index}", "apply", f"Crear bridge {bridge}", ["ip", "link", "add", "name", bridge, "type", "bridge"], ["ip", "link", "del", bridge]),
                     self._action(f"bridge-stp-{index}", "apply", f"Activar STP en {bridge}", ["ip", "link", "set", bridge, "type", "bridge", "stp_state", "1"]),
@@ -247,7 +263,8 @@ class NetworkAgent:
             check[check.index("-A")] = "-C"
             if self.runner.probe(check).ok:
                 return CommandResult(True, command, "already-present"), False
-        result = self.runner.run(command)
+        # dhclient espera la oferta DHCP en primer plano; 25 s abortaba WAN lentas y revertía todo el despliegue.
+        result = self.runner.run(command, timeout=75) if command[:1] == ["dhclient"] else self.runner.run(command)
         return result, result.ok
 
     @staticmethod
@@ -412,11 +429,16 @@ class NetworkAgent:
                 }
             except json.JSONDecodeError:
                 stp_states = {}
+            if not self.runner.probe(["iptables", "-t", "filter", "-C", "FORWARD", "-j", "WANSIM_FORWARD"]).ok:
+                errors.append("Cadena WANSIM_FORWARD sin anclaje en FORWARD")
             for index, pair in enumerate(config.bridge.pairs, start=1):
                 bridge = f"br_wan{index}"
                 for member in (pair.input, pair.output):
                     if masters.get(member) != bridge:
                         errors.append(f"{member} no pertenece a {bridge}")
+                    allow = ["iptables", "-t", "filter", "-C", "WANSIM_FORWARD", "-m", "physdev", "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT"]
+                    if not self.runner.probe(allow).ok:
+                        errors.append(f"FORWARD no permite el tráfico L2 de {member}")
                 if stp_states.get(bridge) != 1:
                     errors.append(f"STP inactivo en {bridge}")
                 if bridge in admin_down:

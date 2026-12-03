@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-for _ in {1..200}; do
+# Hasta 60 s: en VMs lentas el import de FastAPI/pydantic durante el boot supera con holgura los 20 s anteriores.
+for _ in {1..600}; do
   if [[ -S /run/wansim/agent.sock ]]; then
     chgrp wansim /run/wansim/agent.sock
     chmod 0660 /run/wansim/agent.sock

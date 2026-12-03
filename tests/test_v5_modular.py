@@ -82,3 +82,60 @@ class ModularInstallerTests(unittest.TestCase):
             Path(self.environment["TRACE"]).read_text().splitlines(),
             ["tc qdisc replace dev lan0 root netem delay 40ms 5ms loss 1%"],
         )
+
+    def test_l3_nat_boot_restores_vlans_addresses_nat_forwarding_and_dhcp(self):
+        (self.directory / "commands.sh").write_text(
+            "sudo() { if [[ $1 != systemctl ]]; then \"$@\"; fi; }\n"
+            "sleep() { :; }\n"
+            "timeout() { shift; \"$@\"; }\n"
+            "ip() {\n"
+            "  printf 'ip %s\\n' \"$*\" >> \"$TRACE\"\n"
+            "  if [[ \"$1 $2 $3\" == 'link show v1_100' || \"$1 $2 $3\" == 'link show v1_101' ]]; then return 1; fi\n"
+            "  return 0\n"
+            "}\n"
+            "sysctl() { printf 'sysctl %s\\n' \"$*\" >> \"$TRACE\"; }\n"
+            "dhclient() { printf 'dhclient %s\\n' \"$*\" >> \"$TRACE\"; }\n"
+            "iptables() { printf 'iptables %s\\n' \"$*\" >> \"$TRACE\"; [[ \" $* \" != *' -C '* ]]; }\n"
+            "systemctl() { printf 'systemctl %s\\n' \"$*\" >> \"$TRACE\"; }\n"
+        )
+        result = self.run_bash("-ec", """
+            source lib/persist.sh
+            log_message() { :; }
+            TOPOLOGY_MODE=nat
+            L3_LINKS_CSV='1:wan0:lan0:100:10:10.254:manual:198.18.1.2/24:198.18.1.1:vlan:2;2:wan1:lan1:200:20:10.254:dhcp:::access:1'
+            CONFIG_DHCP=s
+            DHCP_SERVICE=isc-dhcp-server
+            PERSIST_SCRIPT="$HOME/persist.sh"
+            PERSIST_SERVICE="$HOME/persist.service"
+            NETEM_STATE_FILE="$HOME/netem.json"
+            echo '{}' > "$NETEM_STATE_FILE"
+            configure_boot_persistence
+            sed -i "s|/var/log/wansim-persist.log|$HOME/persist.log|" "$PERSIST_SCRIPT"
+            bash "$PERSIST_SCRIPT"
+        """)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        trace = Path(self.environment["TRACE"]).read_text().splitlines()
+        for expected in (
+            "sysctl -w net.ipv4.ip_forward=1",
+            "ip addr replace 198.18.1.2/24 dev wan0",
+            "ip route replace default via 198.18.1.1 dev wan0 metric 201",
+            "ip link add link lan0 name v1_100 type vlan id 100",
+            "ip link add link lan0 name v1_101 type vlan id 101",
+            "ip addr replace 10.254.10.1/24 dev v1_100",
+            "ip addr replace 10.254.11.1/24 dev v1_101",
+            "ip addr replace 10.254.20.1/24 dev lan1",
+            "dhclient wan1",
+            "iptables -w 10 -t nat -A POSTROUTING -o wan0 -s 10.254.11.0/24 -j MASQUERADE",
+            "iptables -w 10 -t nat -A POSTROUTING -o wan1 -s 10.254.20.0/24 -j MASQUERADE",
+            "systemctl restart isc-dhcp-server",
+        ):
+            self.assertIn(expected, trace)
+        # La unidad del dashboard debe esperar a la restauración y no rendirse tras reinicios rápidos.
+        self.assertLess(trace.index("ip link add link lan0 name v1_100 type vlan id 100"), trace.index("systemctl restart isc-dhcp-server"))
+
+    def test_dashboard_unit_never_gives_up_restarting_at_boot(self):
+        source = (ROOT / "lib/services.sh").read_text(encoding="utf-8")
+        self.assertIn("StartLimitIntervalSec=0", source)
+        self.assertIn("RestartSec=5", source)
+        self.assertIn("Wants=network-online.target wansim-l2-persist.service", source)  # L3/NAT
+        self.assertIn("Requires=wansim-l2-persist.service", source)  # Bridge

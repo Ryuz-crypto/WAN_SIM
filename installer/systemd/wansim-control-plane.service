@@ -1,6 +1,8 @@
 [Unit]
 Description=WAN_SIM 2 control plane
-Requires=docker.service wansim-agent.service
+# Wants (no Requires): si el agente o Docker tardan o fallan durante el boot, el plano de control no queda
+# marcado como "dependency failed" para siempre; `up --wait` reintenta (Restart=on-failure) hasta que respondan.
+Wants=docker.service wansim-agent.service
 PartOf=docker.service wansim-agent.service
 After=docker.service wansim-agent.service network-online.target
 Wants=network-online.target

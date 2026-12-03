@@ -73,7 +73,10 @@ class InstallerStructureTests(unittest.TestCase):
         self.assertIn("Restart=on-failure", agent)
         self.assertIn("venv/bin/python -m uvicorn", agent)
         self.assertNotIn("venv/bin/uvicorn", agent)
-        self.assertIn("Requires=docker.service wansim-agent.service", control)
+        self.assertIn("Wants=docker.service wansim-agent.service", control)
+        self.assertNotIn("Requires=docker.service", control)
+        self.assertIn("After=docker.service wansim-agent.service", control)
+        self.assertIn("StartLimitIntervalSec=0", agent)
         self.assertIn("WantedBy=multi-user.target", control)
 
     def test_rpm_platform_installs_tc_for_netem(self) -> None:

@@ -2,8 +2,8 @@
 Description=WAN_SIM 2 privileged network agent
 After=network-online.target
 Wants=network-online.target
-StartLimitIntervalSec=60
-StartLimitBurst=5
+# Sin límite de arranques: un fallo transitorio durante el boot no debe dejar el agente caído para siempre.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

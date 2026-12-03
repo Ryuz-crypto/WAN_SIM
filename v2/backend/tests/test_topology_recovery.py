@@ -35,23 +35,28 @@ class TopologyRecoveryTests(unittest.TestCase):
         self.repository.activate(config.id)
         return config
 
-    def test_restarts_recover_confirmed_host_deployments_only_after_two_checks(self):
+    def test_first_check_after_a_restart_repairs_immediately_then_requires_two_checks(self):
         active = self.activation("APPLIED", "host")
         agent = Mock(spec=NetworkAgent)
         agent.execution_mode = "host"
         agent.reconcile.side_effect = [
-            {"status": "drift", "errors": ["bridge missing"]},
             {"status": "recovered", "errors": ["bridge missing"]},
             {"status": "healthy"},
+            {"status": "drift", "errors": ["bridge missing"]},
+            {"status": "recovered", "errors": ["bridge missing"]},
         ]
         service = DeploymentService(ConfigRepository(self.root / "state.db"), agent)
 
-        self.assertEqual(service.reconcile_active()["status"], "drift")
-        agent.reconcile.assert_called_with(active.config, [], False, client_ip=None)
+        # Arranque del plano de control: la topología se perdió con el reinicio, repara sin esperar.
         self.assertEqual(service.reconcile_active()["status"], "recovered")
         agent.reconcile.assert_called_with(active.config, [], True, client_ip=None)
         self.assertEqual(service.reconcile_active()["status"], "healthy")
         agent.reconcile.assert_called_with(active.config, [], False, client_ip=None)
+        # En operación normal una deriva debe confirmarse en dos chequeos consecutivos.
+        self.assertEqual(service.reconcile_active()["status"], "drift")
+        agent.reconcile.assert_called_with(active.config, [], False, client_ip=None)
+        self.assertEqual(service.reconcile_active()["status"], "recovered")
+        agent.reconcile.assert_called_with(active.config, [], True, client_ip=None)
         self.assertEqual(self.repository.active_configuration().id, active.id)
         self.assertEqual(len(self.repository.list_deployments()), 1)
 

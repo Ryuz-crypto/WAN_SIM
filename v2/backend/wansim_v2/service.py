@@ -22,6 +22,9 @@ class DeploymentService:
         self._deployment_lock = Lock()
         self._confirmation_timers: dict[str, Timer] = {}
         self._drift: str | None = None
+        # Tras un reinicio del host (o del plano de control) no hay nada que "esperar a confirmar":
+        # el primer chequeo repara de inmediato la deriva en lugar de tardar otros 30 s.
+        self._startup_check = True
         self._reconcile_stop = Event()
         self._reconcile_thread: Thread | None = None
         self.confirmation_timeout = max(15, int(os.getenv("WANSIM_V2_CONFIRMATION_TIMEOUT", "45")))
@@ -67,7 +70,9 @@ class DeploymentService:
             preflight = deployment.result.get("preflight") or {}
             approved = preflight.get("protected_interfaces", []) if deployment.result.get("management_confirmed_at") else []
             client_ip = (preflight.get("management") or {}).get("client_ip") or None
-            result = self.agent.reconcile(active.config, approved, self._drift == deployment.id, client_ip=client_ip)
+            repair = self._startup_check or self._drift == deployment.id
+            result = self.agent.reconcile(active.config, approved, repair, client_ip=client_ip)
+            self._startup_check = False
             status = result["status"]
             self._drift = deployment.id if status in {"drift", "blocked", "failed"} else None
             if status == "recovered":
@@ -133,8 +138,18 @@ class DeploymentService:
             failure = str(error)
         except Exception as error:
             failure = str(error)
-        rollback = self.agent.rollback(outcome.applied_actions, snapshot, actions)
-        recovery = self._recover_previous(active)
+        # Si el agente no responde (timeout, reinicio), el rollback también puede fallar: el despliegue
+        # debe quedar siempre en un estado final en lugar de dejar el registro en PLANNED con un 500.
+        try:
+            rollback = self.agent.rollback(outcome.applied_actions, snapshot, actions)
+        except Exception as error:
+            LOGGER.error("El rollback del despliegue %s falló: %s", deployment.id, error)
+            rollback = [{"id": "rollback", "ok": False, "output": str(error)}]
+        try:
+            recovery = self._recover_previous(active)
+        except Exception as error:
+            LOGGER.error("No se pudo recuperar la configuración previa tras %s: %s", deployment.id, error)
+            recovery = [{"id": "recovery", "ok": False, "output": str(error)}]
         status = "ROLLED_BACK" if self._results_ok([*rollback, *recovery]) else "ROLLBACK_FAILED"
         if status == "ROLLBACK_FAILED" and active:
             self.repository.deactivate(active.id)

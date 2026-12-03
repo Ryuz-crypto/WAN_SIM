@@ -177,6 +177,11 @@ def main() -> None:
             assert bridge_deployment.status == "APPLIED", bridge_deployment
             assert exists("br_wan1") and exists("br_wan2"), "No se crearon los bridges L2"
             assert output("sysctl", "-n", "net.ipv4.ip_forward") == "1", "Bridge desactivó el forwarding requerido por Docker"
+            for member in ("wswan1", "wslan1", "wswan2", "wslan2"):
+                assert succeeds(
+                    "iptables", "-t", "filter", "-C", "WANSIM_FORWARD", "-m", "physdev",
+                    "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT",
+                ), f"FORWARD (política DROP de Docker) descartaría el tráfico L2 de {member}"
             for bridge in ("br_wan1", "br_wan2"):
                 details = json.loads(output("ip", "-j", "-d", "link", "show", bridge))[0]
                 stp_state = ((details.get("linkinfo") or {}).get("info_data") or {}).get("stp_state")

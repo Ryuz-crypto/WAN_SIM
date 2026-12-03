@@ -10,13 +10,16 @@ if [ "${TOPOLOGY_MODE:-}" = "bridge" ]; then
 Wants=network-online.target
 Requires=wansim-l2-persist.service"
 else
-    L2_UNIT_LINES="After=network-online.target
-Wants=network-online.target"
+    # En L3/NAT la persistencia también restaura VLAN, NAT y netem; se espera sin bloquear el dashboard si falla.
+    L2_UNIT_LINES="After=network-online.target wansim-l2-persist.service
+Wants=network-online.target wansim-l2-persist.service"
 fi
 if ! sudo bash -c "cat > $SERVICE_FILE" <<SERVICEEOF
 [Unit]
 Description=Ryuz WAN Simulator Dashboard
 $L2_UNIT_LINES
+# Sin límite de reintentos: antes, 5 caídas rápidas en el arranque dejaban el dashboard muerto hasta intervenir.
+StartLimitIntervalSec=0
 
 [Service]
 User=$CURRENT_USER
@@ -24,6 +27,7 @@ WorkingDirectory=$USER_HOME
 Environment=PATH=$PATH
 ExecStart=$PYTHON_BIN $WANSIM_DASHBOARD
 Restart=always
+RestartSec=5
 StandardOutput=append:$WANSIM_HOME/wansim_service.log
 StandardError=append:$WANSIM_HOME/wansim_service.log
 

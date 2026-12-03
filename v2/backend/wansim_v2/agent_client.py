@@ -16,6 +16,10 @@ from .network import ApplyError, ApplyOutcome, CommandRunner, NetworkAgent
 class RemoteNetworkAgent:
     """NetworkAgent-compatible client for the privileged host service."""
 
+    # Aplicar, revertir o verificar cientos de VLAN/reglas puede tardar más de 35 s; si el cliente abandona
+    # antes que el agente, el host queda a medias y el agente rechaza el rollback porque sigue ocupado.
+    LONG_OPERATION_TIMEOUT = 300.0
+
     def __init__(self, socket_path: str, token: str, timeout: float = 35.0):
         if len(token) < 32:
             raise ValueError("WANSIM_V2_AGENT_TOKEN debe contener al menos 32 caracteres.")
@@ -47,8 +51,8 @@ class RemoteNetworkAgent:
             response = self.client.request(method, path, content=body, headers=headers, **options)
         except httpx.HTTPError as error:
             raise RuntimeError(f"No se pudo contactar al agente por {self.socket_path}: {error}") from error
-        if response.status_code == 409:
-            detail = response.json().get("detail", {})
+        if response.status_code == 409 and isinstance(response.json().get("detail"), dict):
+            detail = response.json()["detail"]
             outcome = ApplyOutcome(
                 detail.get("outcome", {}).get("results", []),
                 [CommandAction.model_validate(item) for item in detail.get("outcome", {}).get("applied_actions", [])],
@@ -106,31 +110,31 @@ class RemoteNetworkAgent:
         result = self._request("POST", "/v1/apply", {
             "actions": self._actions(actions),
             "config": config.model_dump(mode="json", by_alias=True) if config else None,
-        })
+        }, timeout=self.LONG_OPERATION_TIMEOUT)
         return ApplyOutcome(result["results"], [CommandAction.model_validate(item) for item in result["applied_actions"]])  # type: ignore[index]
 
     def verify(self, config: TopologyConfig, management: dict | None = None) -> dict:
         return self._request("POST", "/v1/verify", {
             "config": config.model_dump(mode="json", by_alias=True), "management": management or {},
-        })  # type: ignore[return-value]
+        }, timeout=self.LONG_OPERATION_TIMEOUT)  # type: ignore[return-value]
 
     def reconcile(self, config: TopologyConfig, approved: list[str], repair: bool, *, client_ip: str | None = None) -> dict:
         return self._request("POST", "/v1/reconcile", {
             "config": config.model_dump(mode="json", by_alias=True),
             "approved": approved, "repair": repair, "client_ip": client_ip,
-        }, timeout=120)  # type: ignore[return-value]
+        }, timeout=self.LONG_OPERATION_TIMEOUT)  # type: ignore[return-value]
 
     def cleanup_conflicts(self, previous: Iterable[CommandAction], current: Iterable[CommandAction]) -> list[dict]:
-        return self._request("POST", "/v1/cleanup-conflicts", {"previous": self._actions(previous), "current": self._actions(current)})  # type: ignore[return-value]
+        return self._request("POST", "/v1/cleanup-conflicts", {"previous": self._actions(previous), "current": self._actions(current)}, timeout=self.LONG_OPERATION_TIMEOUT)  # type: ignore[return-value]
 
     def cleanup_obsolete(self, previous: Iterable[CommandAction], current: Iterable[CommandAction]) -> list[dict]:
-        return self._request("POST", "/v1/cleanup-obsolete", {"previous": self._actions(previous), "current": self._actions(current)})  # type: ignore[return-value]
+        return self._request("POST", "/v1/cleanup-obsolete", {"previous": self._actions(previous), "current": self._actions(current)}, timeout=self.LONG_OPERATION_TIMEOUT)  # type: ignore[return-value]
 
     def rollback(self, actions: Iterable[CommandAction], snapshot: dict, restore_actions: Iterable[CommandAction] | None = None) -> list[dict]:
         return self._request("POST", "/v1/rollback", {
             "actions": self._actions(actions), "snapshot": snapshot,
             "restore_actions": self._actions(restore_actions or []),
-        })  # type: ignore[return-value]
+        }, timeout=self.LONG_OPERATION_TIMEOUT)  # type: ignore[return-value]
 
     def overview(self) -> dict:
         return self._request("GET", "/v1/overview")  # type: ignore[return-value]

@@ -30,4 +30,26 @@ if (validate_backup_archive "$TEMP_DIR/no-checksum.tar.gz" >/dev/null 2>&1); the
   exit 1
 fi
 
+# El respaldo de SQLite se toma en caliente: con la base abierta y filas aún en el WAL, la copia las incluye.
+python3 - "$TEMP_DIR/live.db" "$TEMP_DIR/copy.db" "$ROOT" <<'PY'
+import sqlite3, subprocess, sys
+live, copy, root = sys.argv[1:4]
+db = sqlite3.connect(live)
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute("CREATE TABLE configurations (id TEXT)")
+for name in ("activa", "en-wal", "sin-checkpoint"):
+    db.execute("INSERT INTO configurations VALUES (?)", (name,))
+    db.commit()
+subprocess.run(["bash", "-c", f'source "{root}/installer/common.sh"; source "{root}/installer/backup.sh"; snapshot_state_database "{live}" "{copy}"'], check=True)
+rows = [row[0] for row in sqlite3.connect(copy).execute("SELECT id FROM configurations ORDER BY rowid")]
+assert rows == ["activa", "en-wal", "sin-checkpoint"], rows
+PY
+
+# create_backup ya no detiene el plano de control (el timer Persistent lo tiraba tras cada arranque).
+if sed -n '/^create_backup() {/,/^}/p' "$ROOT/installer/backup.sh" | grep -q 'systemctl'; then
+  printf 'create_backup no debe detener ni iniciar servicios.\n' >&2
+  exit 1
+fi
+
 printf 'Validación de respaldos aprobada.\n'

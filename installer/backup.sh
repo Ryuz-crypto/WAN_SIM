@@ -1,35 +1,65 @@
 #!/usr/bin/env bash
 
+# Copia consistente de SQLite sin detener el plano de control (API de respaldo en línea de sqlite3).
+# Detener el servicio para cada respaldo tiraba el panel justo después de cada arranque (el timer es
+# Persistent) y lo dejaba apagado si el respaldo moría por timeout.
+snapshot_state_database() {
+  local source="$1" target="$2"
+  python3 - "$source" "$target" <<'PY'
+import sqlite3, sys
+source = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True, timeout=30)
+target = sqlite3.connect(sys.argv[2])
+with target:
+    source.backup(target)
+check = target.execute("PRAGMA integrity_check").fetchone()[0]
+target.close(); source.close()
+if check != "ok":
+    raise SystemExit(f"integrity_check: {check}")
+PY
+  chown --reference="$source" "$target" 2>/dev/null || true
+  chmod --reference="$source" "$target" 2>/dev/null || chmod 0660 "$target"
+}
+
 create_backup() {
-  local destination="${1:-}" was_active=0 timestamp version list archive checksum checksum_tmp
+  local destination="${1:-}" timestamp version list archive checksum checksum_tmp stage db="$WANSIM_DATA_DIR/state.db"
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
   version="$(cat "$WANSIM_ETC_DIR/version" 2>/dev/null || printf unknown)"
   install -d -m 0700 "$WANSIM_BACKUP_DIR"
   archive="${destination:-$WANSIM_BACKUP_DIR/wansim-${version}-${timestamp}.tar.gz}"
   checksum_tmp="${archive}.sha256.tmp"
   install -d -m 0700 "$(dirname "$archive")"
-  systemctl is-active --quiet wansim-control-plane.service 2>/dev/null && was_active=1
-  [[ "$was_active" == 0 ]] || systemctl stop wansim-control-plane.service
   list="$(mktemp)"
+  stage="$(mktemp -d)"
+  local -a tar_extra=()
+  backup_cleanup() { rm -rf "$stage" "$list" "${archive}.tmp" "$checksum_tmp"; }
   for path in etc/wansim var/lib/wansim; do [[ -e "/$path" ]] && printf '%s\n' "$path" >> "$list"; done
   if [[ ! -s "$list" ]]; then
-    rm -f "$list"
-    [[ "$was_active" == 0 ]] || systemctl start wansim-control-plane.service
+    backup_cleanup
     die "No hay configuración ni datos de WAN_SIM para respaldar."
   fi
-  if ! tar -C / -czpf "${archive}.tmp" -T "$list" ||
+  if [[ -f "$db" ]]; then
+    snapshot_state_database "$db" "$stage/state.db" || { backup_cleanup; die "No se pudo copiar la base SQLite de forma consistente."; }
+    # Se sustituye la base viva (y sus archivos WAL/SHM) por la copia consistente.
+    tar_extra=(--exclude='var/lib/wansim/state.db' --exclude='var/lib/wansim/state.db-wal' --exclude='var/lib/wansim/state.db-shm')
+  fi
+  local -a tar_command=(tar -C / "${tar_extra[@]}" -czpf "${archive}.tmp" -T "$list")
+  if [[ -f "$stage/state.db" ]]; then
+    tar_command+=(--transform 's,^state\.db$,var/lib/wansim/state.db,' -C "$stage" state.db)
+  fi
+  # tar sale con 1 si un archivo cambia mientras se lee (capturas, logs): el respaldo sigue siendo válido.
+  local tar_status=0
+  "${tar_command[@]}" || tar_status=$?
+  if (( tar_status > 1 )) ||
      ! chmod 0600 "${archive}.tmp" ||
      ! checksum="$(sha256sum "${archive}.tmp" | awk '{print $1}')" ||
      ! printf '%s  %s\n' "$checksum" "$(basename "$archive")" > "$checksum_tmp" ||
      ! chmod 0600 "$checksum_tmp" ||
      ! mv -f "${archive}.tmp" "$archive" ||
      ! mv -f "$checksum_tmp" "${archive}.sha256"; then
-    rm -f "$list" "${archive}.tmp" "$checksum_tmp"
-    [[ "$was_active" == 0 ]] || systemctl start wansim-control-plane.service
+    backup_cleanup
     die "No se pudo crear el respaldo."
   fi
-  rm -f "$list"
-  [[ "$was_active" == 0 ]] || systemctl start wansim-control-plane.service
+  rm -rf "$stage" "$list"
   log_ok "Respaldo creado: $archive"
   printf '%s\n' "$archive"
 }
