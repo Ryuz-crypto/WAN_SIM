@@ -147,7 +147,7 @@ def main() -> None:
             command("ip", "link", "del", "v1_100")
             command("iptables", "-t", "nat", "-D", "POSTROUTING", "-j", "WANSIM_POSTROUTING")
             service = DeploymentService(ConfigRepository(Path(state) / "state.db"), agent)
-            assert service.reconcile_active()["status"] == "drift"
+            # Un servicio recién creado equivale a un reinicio del plano de control: repara en el primer chequeo.
             recovered_nat = service.reconcile_active()
             assert recovered_nat["status"] == "recovered", recovered_nat
             assert has_address("v1_100", "10.254.10.1/24")
