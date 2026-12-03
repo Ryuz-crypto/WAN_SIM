@@ -217,6 +217,9 @@ class NetworkAgent:
         for action in reversed(list(previous)):
             if not action.undo or tuple(action.undo) in current_undos:
                 continue
+            if self._uses_physdev(action.undo) and not self._bridged_frames_hit_iptables():
+                results.append({"id": action.id, "ok": True, "output": "skipped:br_netfilter-inactive"})
+                continue
             result = self.runner.run(action.undo)
             missing = not result.ok and any(message in result.output for message in ("Cannot find device", "No such", "Bad rule"))
             results.append({"id": action.id, "ok": result.ok or missing, "output": result.output or ("already-absent" if missing else "")})
@@ -258,6 +261,8 @@ class NetworkAgent:
                 if self._existing_link_matches(command, name):
                     return CommandResult(True, command, "already-present"), False
                 return CommandResult(False, command, f"La interfaz {name} ya existe con otra definición."), False
+        if self._uses_physdev(command) and not self._bridged_frames_hit_iptables():
+            return CommandResult(True, command, "skipped:br_netfilter-inactive"), False
         if command and command[0] == "iptables" and "-A" in command:
             check = [*command]
             check[check.index("-A")] = "-C"
@@ -266,6 +271,23 @@ class NetworkAgent:
         # dhclient espera la oferta DHCP en primer plano; 25 s abortaba WAN lentas y revertía todo el despliegue.
         result = self.runner.run(command, timeout=75) if command[:1] == ["dhclient"] else self.runner.run(command)
         return result, result.ok
+
+    BRIDGE_NF_SYSCTL = Path("/proc/sys/net/bridge/bridge-nf-call-iptables")
+
+    def _bridged_frames_hit_iptables(self) -> bool:
+        """Sólo con br_netfilter activo las tramas L2 pasan por FORWARD (y Docker las descarta con su política DROP).
+
+        Sin el módulo no hay nada que permitir y, además, una regla `physdev` lo cargaría como efecto
+        secundario, alterando el filtrado del tráfico entre contenedores de Docker.
+        """
+        try:
+            return self.BRIDGE_NF_SYSCTL.read_text(encoding="ascii").strip() == "1"
+        except OSError:
+            return False
+
+    @staticmethod
+    def _uses_physdev(command: list[str]) -> bool:
+        return command[:1] == ["iptables"] and "physdev" in command
 
     @staticmethod
     def _created_link_name(action: CommandAction) -> str:
@@ -437,7 +459,7 @@ class NetworkAgent:
                     if masters.get(member) != bridge:
                         errors.append(f"{member} no pertenece a {bridge}")
                     allow = ["iptables", "-t", "filter", "-C", "WANSIM_FORWARD", "-m", "physdev", "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT"]
-                    if not self.runner.probe(allow).ok:
+                    if self._bridged_frames_hit_iptables() and not self.runner.probe(allow).ok:
                         errors.append(f"FORWARD no permite el tráfico L2 de {member}")
                 if stp_states.get(bridge) != 1:
                     errors.append(f"STP inactivo en {bridge}")
@@ -1116,6 +1138,8 @@ class NetworkAgent:
         applied = list(actions)
         for action in reversed(applied):
             if not action.undo:
+                continue
+            if self._uses_physdev(action.undo) and not self._bridged_frames_hit_iptables():
                 continue
             result = self.runner.run(action.undo)
             results.append({"id": action.id, "ok": result.ok, "output": result.output})

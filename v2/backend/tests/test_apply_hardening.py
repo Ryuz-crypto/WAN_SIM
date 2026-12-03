@@ -48,6 +48,57 @@ class BridgeForwardingTests(unittest.TestCase):
             self.assertLess(ids.index("nat-prepare"), ids.index(action.id))
 
 
+class BridgeNetfilterGatingTests(unittest.TestCase):
+    """La regla physdev carga br_netfilter como efecto secundario; sólo debe aplicarse si ya está activo."""
+
+    def agent(self, sysctl_value: str | None):
+        class Runner(CommandRunner):
+            def __init__(self):
+                self.mode = "host"
+                self.commands: list[list[str]] = []
+
+            def run(self, command, **_):
+                from wansim_v2.network import CommandResult
+                self.commands.append(command)
+                return CommandResult(True, command, "ok")
+
+            def probe(self, command, **_):
+                from wansim_v2.network import CommandResult
+                self.commands.append(command)
+                return CommandResult(False, command, "missing")
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        sysctl = Path(directory.name) / "bridge-nf-call-iptables"
+        if sysctl_value is not None:
+            sysctl.write_text(sysctl_value + "\n")
+        agent = NetworkAgent(Runner())
+        agent.BRIDGE_NF_SYSCTL = sysctl
+        return agent
+
+    def physdev_commands(self, agent):
+        return [command for command in agent.runner.commands if "physdev" in command]
+
+    def test_physdev_rules_are_skipped_without_br_netfilter(self):
+        for value in (None, "0"):
+            agent = self.agent(value)
+            rule = next(item for item in agent.plan(BRIDGE) if item.id == "bridge-forward-in-1")
+            result, changed = agent._execute_action(rule, BRIDGE)
+            self.assertTrue(result.ok)
+            self.assertFalse(changed)
+            self.assertEqual(result.output, "skipped:br_netfilter-inactive")
+            agent.cleanup_obsolete([rule], [])
+            agent.rollback([rule], {})
+            self.assertEqual(self.physdev_commands(agent), [], f"br_netfilter={value}")
+
+    def test_physdev_rules_are_applied_when_bridged_frames_traverse_forward(self):
+        agent = self.agent("1")
+        rule = next(item for item in agent.plan(BRIDGE) if item.id == "bridge-forward-in-1")
+        result, changed = agent._execute_action(rule, BRIDGE)
+        self.assertTrue(result.ok and changed)
+        self.assertIn(rule.command, agent.runner.commands)
+
+
 class DeploymentFailureTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

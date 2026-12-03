@@ -177,7 +177,9 @@ def main() -> None:
             assert bridge_deployment.status == "APPLIED", bridge_deployment
             assert exists("br_wan1") and exists("br_wan2"), "No se crearon los bridges L2"
             assert output("sysctl", "-n", "net.ipv4.ip_forward") == "1", "Bridge desactivó el forwarding requerido por Docker"
-            for member in ("wswan1", "wslan1", "wswan2", "wslan2"):
+            bridged_filtering = Path("/proc/sys/net/bridge/bridge-nf-call-iptables")
+            filtering_active = bridged_filtering.exists() and bridged_filtering.read_text().strip() == "1"
+            for member in ("wswan1", "wslan1", "wswan2", "wslan2") if filtering_active else ():
                 assert succeeds(
                     "iptables", "-t", "filter", "-C", "WANSIM_FORWARD", "-m", "physdev",
                     "--physdev-is-bridged", "--physdev-in", member, "-j", "ACCEPT",
