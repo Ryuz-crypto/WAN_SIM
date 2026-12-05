@@ -13,6 +13,7 @@ on:
       - "v2/backend/wansim_v2/agent_client.py"
       - "v2/backend/wansim_v2/agent_server.py"
       - "v2/backend/wansim_v2/network.py"
+      - "v2/backend/wansim_v2/scenarios.py"
   pull_request:
     paths:
       - "WANsim2.sh"
@@ -24,6 +25,7 @@ on:
       - "v2/backend/wansim_v2/agent_client.py"
       - "v2/backend/wansim_v2/agent_server.py"
       - "v2/backend/wansim_v2/network.py"
+      - "v2/backend/wansim_v2/scenarios.py"
   workflow_dispatch:
 
 permissions:

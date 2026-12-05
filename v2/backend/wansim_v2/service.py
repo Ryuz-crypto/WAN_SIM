@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from threading import Event, Lock, Thread, Timer
 
@@ -10,6 +11,7 @@ from . import __version__
 from .models import CommandAction, ConfigurationRecord, DeploymentRecord, LanMode, Topology, TopologyConfig
 from .network import ApplyError, ApplyOutcome, NetworkAgent
 from .repository import ConfigRepository
+from .scenarios import ScenarioConflict
 
 
 LOGGER = logging.getLogger(__name__)
@@ -21,6 +23,7 @@ class DeploymentService:
         self.repository = repository
         self.agent = agent
         self._deployment_lock = Lock()
+        self.scenario_idle = None
         self._confirmation_timers: dict[str, Timer] = {}
         self._drift: str | None = None
         # Tras un reinicio del host (o del plano de control) no hay nada que "esperar a confirmar":
@@ -72,6 +75,10 @@ class DeploymentService:
             ):
                 self._drift = None
                 return {"status": "skipped"}
+            try:
+                self._require_scenario_idle()
+            except ScenarioConflict:
+                return {"status": "busy"}
             preflight = deployment.result.get("preflight") or {}
             approved = preflight.get("protected_interfaces", []) if deployment.result.get("management_confirmed_at") else []
             client_ip = (preflight.get("management") or {}).get("client_ip") or None
@@ -104,9 +111,24 @@ class DeploymentService:
             "management_confirmation_phrase": self.management_confirmation_phrase(configuration.id, protected) if protected else "",
         }
 
+    @contextmanager
+    def scenario_start(self):
+        """Coordina el inicio con toda la transacción de topología y su confirmación."""
+        with self._deployment_lock:
+            if self.repository.pending_confirmations():
+                raise ScenarioConflict("Confirma o revierte el despliegue pendiente antes de iniciar un escenario.")
+            yield
+
+    def _require_scenario_idle(self) -> None:
+        """Bloquea topología antes de iniciar comandos o escribir estados de despliegue."""
+        if self.scenario_idle is not None:
+            self.scenario_idle()
+
     # Inicia el despliegue de la configuración elegida.
     def deploy(self, configuration: ConfigurationRecord, apply: bool, client_ip: str | None = None) -> DeploymentRecord:
         with self._deployment_lock:
+            if apply:
+                self._require_scenario_idle()
             return self._deploy_locked(configuration, apply, client_ip)
 
     # Aplica el plan bajo bloqueo y registra el éxito o la recuperación tras un fallo.
@@ -167,6 +189,7 @@ class DeploymentService:
     # Revierte el despliegue al estado guardado antes de aplicarlo.
     def rollback(self, deployment: DeploymentRecord) -> DeploymentRecord:
         with self._deployment_lock:
+            self._require_scenario_idle()
             # Dos solicitudes pueden leer el mismo despliegue antes de tomar el bloqueo.
             current = self.repository.get_deployment(deployment.id)
             if not current:
@@ -176,6 +199,7 @@ class DeploymentService:
     # Comprueba la integridad del snapshot y recupera su estado de red.
     def restore_snapshot(self, snapshot_id: str) -> DeploymentRecord:
         with self._deployment_lock:
+            self._require_scenario_idle()
             snapshot = self.repository.get_snapshot(snapshot_id)
             if not snapshot:
                 raise LookupError("Snapshot no encontrado.")

@@ -1,0 +1,22 @@
+# Escenarios reproducibles de WAN_SIM
+
+Cada entrega se valida en una PR antes de integrarla en `main`.
+
+| Entrega | Alcance |
+|---|---|
+| [1](https://github.com/Ryuz-crypto/WAN_SIM/pull/11) | Perfiles por fases, ejecución en ReactUI, historial y recuperación de Netem. |
+| 2 | Cliente de medición, RTT ICMP, pérdida, disponibilidad HTTP y exportación JSON/CSV. |
+| 3 | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
+| 4 | Ancho de banda, pérdida en ráfagas y parámetros por sentido. |
+
+## Entrega 1. Escenarios por fases
+
+Abre **Escenarios** en ReactUI, elige una interfaz y guarda el ejemplo precargado. Incluye 15 segundos normales, 30 segundos con 200 ms de latencia y 5 % de pérdida, y 15 segundos normales. Inicia el perfil guardado y consulta la fase actual en **Ejecuciones**. Puedes cancelar durante cualquier fase.
+
+En modo `dry-run`, el historial y los temporizadores funcionan sin tocar la red. En modo `host`, el agente reserva la red para una sola ejecución. La interfaz de administración y las colas raíz que no puedan recuperarse íntegramente se rechazan antes de aplicar el escenario. El agente admite `noqueue` y configuraciones Netem simples con retardo, jitter y pérdida aleatoria en la cola raíz. El punto de recuperación reside en el directorio persistente del agente nativo, separado de los datos del plano de control.
+
+Si se reinicia el agente durante la prueba, restaura la cola anterior y registra la ejecución como interrumpida. Si muestra **Recuperación pendiente**, revisa el error en la ejecución y, una vez corregida la causa, usa **Reintentar recuperación**. La reserva se conserva hasta verificar la restauración. El historial reciente muestra las últimas 50 ejecuciones y conserva el perfil exacto que usó cada una.
+
+La API expone `GET/POST /api/v2/scenarios`, `PUT /api/v2/scenarios/{profile_id}`, `GET /api/v2/scenario-runs`, `POST /api/v2/scenario-runs/{profile_id}`, `GET /api/v2/scenario-runs/{run_id}` y `POST /api/v2/scenario-runs/{run_id}/cancel`. Los permisos de lectura corresponden a `viewer`. Guardar perfiles y controlar ejecuciones requiere `operator` o `admin`.
+
+La matriz Linux verifica el caso de un agente interrumpido durante una degradación real en una interfaz virtual. Las pruebas del backend cubren los cambios de fase, cancelación, restauración fallida con reintento, exclusión mutua y preservación del perfil.

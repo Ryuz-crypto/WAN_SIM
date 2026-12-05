@@ -11,6 +11,7 @@ import { RecoveryCenter } from './RecoveryCenter'
 import { AuditPanel } from './AuditPanel'
 import { CurrentConfiguration } from './CurrentConfiguration'
 import { OperationsPanel } from './OperationsPanel'
+import { ScenariosPanel } from './ScenariosPanel'
 import { SystemPanel } from './SystemPanel'
 import { TlsPanel } from './TlsPanel'
 import { AppearancePanel } from './AppearancePanel'
@@ -58,7 +59,7 @@ function App() {
   const [password, setPassword] = useState('')
   const [apiKeyDraft, setApiKeyDraft] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
-  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'realtime' | 'captures' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system' | 'tls' | 'appearance'>('configure')
+  const [tab, setTab] = useState<'configure' | 'current' | 'operations' | 'scenarios' | 'realtime' | 'captures' | 'recovery' | 'doctor' | 'telegram' | 'audit' | 'access' | 'system' | 'tls' | 'appearance'>('configure')
   const [config, setConfig] = useState<Config>(initialConfig)
   const [name, setName] = useState('Topología RYUZ WAN SIM 4.2')
   const [configuration, setConfiguration] = useState<Configuration | null>(null)
@@ -251,6 +252,7 @@ function App() {
       <button className={tab === 'configure' ? 'selected' : ''} onClick={() => setTab('configure')}><Workflow size={17} />Configurar</button>
       <button className={tab === 'current' ? 'selected' : ''} onClick={() => setTab('current')}><Network size={17} />Topología</button>
       <button className={tab === 'operations' ? 'selected' : ''} onClick={() => setTab('operations')}><LayoutDashboard size={17} />Operación</button>
+      <button className={tab === 'scenarios' ? 'selected' : ''} onClick={() => setTab('scenarios')}>Escenarios</button>
       <button className={tab === 'realtime' ? 'selected' : ''} onClick={() => setTab('realtime')}><Activity size={17} />Tiempo real</button>
       <button className={tab === 'captures' ? 'selected' : ''} onClick={() => setTab('captures')}><FileDown size={17} />PCAP</button>
       <button className={tab === 'recovery' ? 'selected' : ''} onClick={() => setTab('recovery')}><ArchiveRestore size={17} />Recuperación</button>
@@ -279,6 +281,7 @@ function App() {
     {tab === 'access' && <AccessControl identity={identity} onNotice={setNotice} onLogout={logout} />}
 
     {tab === 'operations' && <OperationsPanel overview={overview} canOperate={canOperate} isAdmin={isAdmin} onNotice={setNotice} onRefresh={refresh} />}
+    {tab === 'scenarios' && <ScenariosPanel interfaces={overview?.interfaces ?? []} mode={overview?.execution_mode ?? ''} canOperate={canOperate} onNotice={setNotice} />}
     {tab === 'realtime' && <LiveVisualization overview={overview} onOverview={setOverview} onNotice={setNotice} />}
     {tab === 'captures' && <CapturePanel interfaces={interfaces} canOperate={canOperate} isAdmin={isAdmin} onNotice={setNotice} />}
 

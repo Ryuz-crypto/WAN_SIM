@@ -4,8 +4,10 @@ import hmac
 import os
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from collections.abc import Iterator
+from pathlib import Path
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -13,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from .agent_auth import signature
 from .models import CommandAction, TopologyConfig
 from .network import ApplyError, CommandRunner, NetworkAgent
+from .scenarios import ScenarioConflict, ScenarioRunner, ScenarioStart
 
 
 TOKEN = os.getenv("WANSIM_V2_AGENT_TOKEN", "")
@@ -20,10 +23,40 @@ if len(TOKEN) < 32:
     raise RuntimeError("WANSIM_V2_AGENT_TOKEN debe contener al menos 32 caracteres.")
 
 agent = NetworkAgent(CommandRunner(os.getenv("WANSIM_V2_EXECUTION_MODE", "dry-run")))
-app = FastAPI(title="WAN_SIM 2 Host Agent", docs_url=None, redoc_url=None, openapi_url=None)
 _nonces: dict[str, int] = {}
 _nonce_lock = threading.Lock()
 _operation_lock = threading.Lock()
+
+
+scenario_runs = ScenarioRunner(
+    agent, Path(os.getenv("STATE_DIRECTORY", "/var/lib/wansim-agent")) / "scenario-runs",
+    _operation_lock, allow_host=True,
+)
+
+
+@contextmanager
+def scenario_errors():
+    """Traduce los conflictos y ausencias a respuestas del agente."""
+    try:
+        yield
+    except ScenarioConflict as error:
+        raise HTTPException(status_code=423, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Restablece una ejecución interrumpida antes de exponer el socket."""
+    scenario_runs.recover()
+    try:
+        yield
+    finally:
+        scenario_runs.stop()
+
+
+app = FastAPI(title="WAN_SIM 2 Host Agent", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 # Comprueba la firma de la petición al agente y su vigencia antes de despacharla.
@@ -69,7 +102,9 @@ def exclusive_operation() -> Iterator[None]:
     if not _operation_lock.acquire(blocking=False):
         raise HTTPException(status_code=423, detail="Otra operación de red está en curso.")
     try:
-        yield
+        with scenario_errors():
+            scenario_runs.ensure_idle()
+            yield
     finally:
         _operation_lock.release()
 
@@ -169,6 +204,40 @@ def overview() -> dict:
 def netem(payload: dict) -> dict:
     with exclusive_operation():
         return agent.apply_netem(payload["interface"], payload["delay_ms"], payload["jitter_ms"], payload["loss_percent"])
+
+
+@app.get("/v1/scenario-runs")
+def list_scenario_runs() -> list[dict]:
+    """Devuelve el historial de escenarios desde el agente."""
+    return scenario_runs.list()
+
+
+@app.get("/v1/scenario-runs/active")
+def active_scenario_run() -> dict:
+    """Indica si el agente mantiene reservada la red."""
+    with _operation_lock:
+        return {"active": scenario_runs.active is not None}
+
+
+@app.get("/v1/scenario-runs/{run_id}")
+def get_scenario_run(run_id: UUID) -> dict:
+    """Devuelve el estado actual de una ejecución."""
+    with scenario_errors():
+        return scenario_runs.get(run_id)
+
+
+@app.post("/v1/scenario-runs/{profile_id}")
+def start_scenario_run(profile_id: UUID, payload: ScenarioStart) -> dict:
+    """Inicia una ejecución con la copia validada del perfil."""
+    with scenario_errors():
+        return scenario_runs.start(profile_id, payload.profile, payload.actor, payload.client_ip)
+
+
+@app.post("/v1/scenario-runs/{run_id}/cancel")
+def cancel_scenario_run(run_id: UUID) -> dict:
+    """Cancela una ejecución o reintenta recuperar su cola."""
+    with scenario_errors():
+        return scenario_runs.cancel(run_id)
 
 
 # Enumera las capturas de tráfico disponibles.

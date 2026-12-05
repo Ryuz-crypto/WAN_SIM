@@ -12,6 +12,8 @@ Group=wansim
 EnvironmentFile=/etc/wansim/wansim.env
 Environment=PYTHONPATH=/opt/wansim/agent/app
 RuntimeDirectory=wansim
+StateDirectory=wansim-agent
+StateDirectoryMode=0700
 RuntimeDirectoryMode=0770
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/usr/bin/rm -f /run/wansim/agent.sock

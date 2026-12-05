@@ -21,10 +21,20 @@ async function main() {
       telegram: { bots: [] },
     };
     let submitted;
+    // Sirve las dependencias fijadas para que la prueba no dependa de CDNs externos.
+    const resources = {
+      'https://unpkg.com/react@18/umd/react.development.js': path.join(path.dirname(require.resolve('react')), 'umd/react.development.js'),
+      'https://unpkg.com/react-dom@18/umd/react-dom.development.js': path.join(path.dirname(require.resolve('react-dom')), 'umd/react-dom.development.js'),
+      'https://unpkg.com/@babel/standalone/babel.min.js': path.join(path.dirname(require.resolve('@babel/standalone')), 'babel.min.js'),
+      'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css': require.resolve('bootstrap/dist/css/bootstrap.min.css'),
+    };
+    for (const [url, file] of Object.entries(resources)) {
+      await page.route(url, route => route.fulfill({ path: file }));
+    }
     await page.route('http://wansim.test/**', async route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/prebeta') {
-        return route.fulfill({ contentType: 'text/html', body: html });
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
       }
       if (url.pathname === '/api/reactui/submit') {
         submitted = route.request().postDataJSON();
