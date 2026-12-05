@@ -75,6 +75,11 @@ class SimulatedHost(CommandRunner):
             self.filters[command[4]] = command[-1]
         elif command[:3] == ["tc", "qdisc", "replace"]:
             netem = command[command.index("netem") + 1:]
+            previous = self.qdisc.get(command[4], "")
+            # Igual que el kernel: replace conserva `rate` si la nueva cola no lo indica.
+            if "rate" not in netem and " rate " in previous and previous.startswith("qdisc netem 7a51:"):
+                kept = previous.split(" rate ", 1)[1].split()[0]
+                netem = [*netem, "rate", kept]
             self.qdisc[command[4]] = " ".join(["qdisc netem 7a51: root refcnt 2 limit 1000", *netem]).strip()
         elif command[:3] == ["tc", "qdisc", "del"]:
             self.qdisc[command[4]] = NOQUEUE
@@ -143,7 +148,9 @@ class IngressRunTests(unittest.TestCase):
         self.assertIn("rate 2000kbit", self.host.qdisc["bench0"])
         self.assertEqual(self.host.qdisc[ifb[0]], "qdisc netem 7a51: root refcnt 2 limit 1000")
         self.runner._on_timeout(run["id"])
+        # La fase de entrada no debe heredar el límite de caudal de la salida.
         self.assertNotIn("rate", self.host.qdisc["bench0"])
+        self.assertIn(["tc", "qdisc", "del", "dev", "bench0", "root"], self.host.commands)
         self.assertIn("gemodel", self.host.qdisc[ifb[0]])
         self.assertIn("rate 1000kbit", self.host.qdisc[ifb[0]])
         self.runner._on_timeout(run["id"])

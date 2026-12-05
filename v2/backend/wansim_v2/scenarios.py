@@ -20,6 +20,8 @@ from .network import NetworkAgent
 LOGGER = logging.getLogger(__name__)
 OWNED_HANDLE = "7a51:"
 IFB_PREFIX = "wsifb"
+# Atributos de netem que `tc qdisc replace` conserva si la nueva fase no los indica.
+STICKY_NETEM = ("rate", "gemodel")
 INGRESS_QDISC = re.compile(r"qdisc ingress ffff: parent ffff:fff1\b.*")
 FOREIGN_INGRESS = re.compile(r"qdisc (?:ingress|clsact) ")
 DURATION = r"[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s)"
@@ -403,6 +405,15 @@ class ScenarioRunner:
 
     def _replace_netem(self, device: str, args: list[str]) -> None:
         """Instala la cola propia de la fase; sin argumentos netem deja pasar el tráfico."""
+        # `replace` no reinicia los atributos opcionales que no recibe: el kernel conserva
+        # el caudal (`rate`) y el modelo de pérdida de la fase anterior. En ese caso se
+        # retira la cola propia y se crea de nuevo, con un instante sin degradación.
+        shown = self.agent.runner.probe(["tc", "qdisc", "show", "dev", device])
+        current = next((line.strip() for line in shown.output.splitlines() if " root" in line), "")
+        if self._is_owned(current) and any(f" {key} " in f"{current} " and key not in args for key in STICKY_NETEM):
+            result = self.agent.runner.run(["tc", "qdisc", "del", "dev", device, "root"])
+            if not result.ok:
+                raise ScenarioConflict(result.output or "No se pudo reiniciar la cola de la fase.")
         command = ["tc", "qdisc", "replace", "dev", device, "root", "handle", OWNED_HANDLE, "netem", *args]
         result = self.agent.runner.run(command)
         if not result.ok:
