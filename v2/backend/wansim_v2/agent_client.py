@@ -108,6 +108,10 @@ class RemoteNetworkAgent:
         """Envía al agente el perfil de CI y su modo esperado."""
         return self._scenario_request("POST", "/v1/scenario-runs", payload.model_dump(mode="json"))
 
+    def scenario_capabilities(self, interface: str, client_ip: str | None) -> dict:
+        """Consulta el soporte de salida, entrada (IFB), caudal y ráfagas de la interfaz."""
+        return self._scenario_request("POST", "/v1/scenario-capabilities", {"interface": interface, "client_ip": client_ip})
+
     def cancel_scenario_run(self, run_id: UUID) -> dict:
         """Pide al agente restaurar la cola que reservó la ejecución."""
         return self._scenario_request("POST", f"/v1/scenario-runs/{run_id}/cancel")

@@ -9,6 +9,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from wansim_v2.scenario_probe import ScenarioAPI
 
@@ -102,6 +103,120 @@ def exercise_cli(client: ScenarioAPI, fixture: Path) -> None:
         stop_process(process)
 
 
+THROUGHPUT = Path(__file__).with_name("throughput.py")
+LIMIT_KBIT = 4000
+
+
+def ifb_devices() -> list[str]:
+    """Lista los IFB presentes para comprobar que la ejecución no deja recursos."""
+    links = json.loads(subprocess.check_output(["ip", "-j", "link", "show", "type", "ifb"], text=True) or "[]")
+    return [link["ifname"] for link in links]
+
+
+def assert_clean(interface: str) -> None:
+    """Confirma que la interfaz vuelve a su cola original y sin redirección de entrada."""
+    qdiscs = subprocess.check_output(["tc", "qdisc", "show", "dev", interface], text=True)
+    assert "netem" not in qdiscs and "ingress" not in qdiscs, qdiscs
+    assert not [name for name in ifb_devices() if name.startswith("wsifb")], ifb_devices()
+
+
+def measure_throughput(direction: str, port: int) -> float:
+    """Mide kbit/s de salida (host → cliente) o de entrada (cliente → host) por la interfaz emulada."""
+    in_namespace = ["ip", "netns", "exec", NAMESPACE]
+    if direction == "salida":
+        receiver = [*in_namespace, sys.executable, str(THROUGHPUT), "sink", "198.19.20.2", str(port), "3"]
+        sender = [sys.executable, str(THROUGHPUT), "source", "198.19.20.2", str(port), "8"]
+    else:
+        receiver = [sys.executable, str(THROUGHPUT), "sink", "198.19.20.1", str(port), "3"]
+        sender = [*in_namespace, sys.executable, str(THROUGHPUT), "source", "198.19.20.1", str(port), "8"]
+    sink = subprocess.Popen(receiver, stdout=subprocess.PIPE, text=True)
+    try:
+        time.sleep(0.3)
+        subprocess.run(sender, check=True, timeout=15)
+        out, _ = sink.communicate(timeout=15)
+    finally:
+        stop_process(sink)
+    return json.loads(out)["kbit_per_second"]
+
+
+def burst_loss() -> tuple[float, float]:
+    """Envía 400 ICMP a 100 pps y devuelve la pérdida y la longitud media de las rachas perdidas."""
+    output = subprocess.run(
+        ["ping", "-n", "-i", "0.01", "-c", "400", "-W", "1", "198.19.20.2"],
+        text=True, capture_output=True, timeout=30,
+    ).stdout
+    received = {int(part.split("=")[1]) for part in output.split() if part.startswith("icmp_seq=")}
+    lost = [seq not in received for seq in range(1, 401)]
+    runs, current = [], 0
+    for missing in lost:
+        if missing:
+            current += 1
+        elif current:
+            runs.append(current)
+            current = 0
+    if current:
+        runs.append(current)
+    return sum(lost) * 100 / len(lost), (sum(runs) / len(runs) if runs else 0.0)
+
+
+def wait_phase(client: ScenarioAPI, run_id: str, index: int) -> None:
+    """Sincroniza la medición con la fase publicada por el agente."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        run = client.request(f"/scenario-runs/{run_id}")
+        assert run["status"] == "RUNNING", run
+        if run["phase_index"] == index:
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"La ejecución no llegó a la fase {index}.")
+
+
+def exercise_advanced(client: ScenarioAPI) -> dict:
+    """Comprueba caudal por sentido, pérdida en ráfagas y limpieza del IFB al terminar y cancelar."""
+    interface = "wsprobe-app"
+    caps = client.request(f"/scenario-capabilities/{interface}")
+    assert caps["egress"]["supported"] and caps["ingress"]["supported"] is not False, caps
+    profile = {"name": "Emulación avanzada", "interface": interface, "phases": [
+        {"name": "Salida limitada", "duration_seconds": 15, "rate_kbit": LIMIT_KBIT},
+        {"name": "Entrada limitada", "duration_seconds": 15, "ingress": {"rate_kbit": LIMIT_KBIT}},
+        {"name": "Ráfagas de salida", "duration_seconds": 12, "loss_percent": 20, "burst_length": 4},
+    ]}
+    run = client.request("/scenario-runs", "POST", {"profile": profile, "run_id": str(uuid4()), "expected_mode": "host"})
+    assert run["status"] == "RUNNING", run
+    measured: dict = {}
+    wait_phase(client, run["id"], 0)
+    assert any(name.startswith("wsifb") for name in ifb_devices()), "No se creó el IFB de entrada."
+    measured["egress_limited"] = {"salida": measure_throughput("salida", 18091), "entrada": measure_throughput("entrada", 18092)}
+    wait_phase(client, run["id"], 1)
+    measured["ingress_limited"] = {"salida": measure_throughput("salida", 18093), "entrada": measure_throughput("entrada", 18094)}
+    wait_phase(client, run["id"], 2)
+    measured["burst_loss_percent"], measured["mean_burst_packets"] = burst_loss()
+    for phase, limited, free in (("egress_limited", "salida", "entrada"), ("ingress_limited", "entrada", "salida")):
+        values = measured[phase]
+        # El sentido elegido respeta el límite; el opuesto conserva el caudal del veth.
+        assert 0.5 * LIMIT_KBIT <= values[limited] <= 1.25 * LIMIT_KBIT, measured
+        assert values[free] >= 5 * LIMIT_KBIT, measured
+    assert 5 <= measured["burst_loss_percent"] <= 45, measured
+    assert measured["mean_burst_packets"] >= 2, measured
+
+    deadline = time.monotonic() + 30
+    while client.request(f"/scenario-runs/{run['id']}")["status"] == "RUNNING" and time.monotonic() < deadline:
+        time.sleep(0.5)
+    finished = client.request(f"/scenario-runs/{run['id']}")
+    assert finished["status"] == "COMPLETED" and finished["ingress_resources"]["released"], finished
+    assert_clean(interface)
+
+    profile = {"name": "Cancelar entrada", "interface": interface, "phases": [
+        {"name": "Entrada", "duration_seconds": 60, "ingress": {"delay_ms": 100}},
+    ]}
+    run = client.request("/scenario-runs", "POST", {"profile": profile, "run_id": str(uuid4()), "expected_mode": "host"})
+    assert ifb_devices(), "No se creó el IFB antes de cancelar."
+    cancelled = client.request(f"/scenario-runs/{run['id']}/cancel", "POST")
+    assert cancelled["status"] == "CANCELLED", cancelled
+    assert_clean(interface)
+    return measured
+
+
 def main() -> None:
     """Simula una interrupción total por fases y confirma el informe del cliente aislado."""
     ip("netns", "add", NAMESPACE)
@@ -138,6 +253,7 @@ def main() -> None:
             wait_for_api(client)
             exercise_cli(client, root / "scenario.json")
             print("Informe ICMP y HTTP verificado desde el cliente aislado.")
+            print("Emulación avanzada:", json.dumps(exercise_advanced(client), ensure_ascii=False))
     finally:
         ip("netns", "delete", NAMESPACE)
 

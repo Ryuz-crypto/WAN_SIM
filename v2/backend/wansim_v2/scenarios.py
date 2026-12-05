@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -18,6 +19,9 @@ from .network import NetworkAgent
 
 LOGGER = logging.getLogger(__name__)
 OWNED_HANDLE = "7a51:"
+IFB_PREFIX = "wsifb"
+INGRESS_QDISC = re.compile(r"qdisc ingress ffff: parent ffff:fff1\b.*")
+FOREIGN_INGRESS = re.compile(r"qdisc (?:ingress|clsact) ")
 DURATION = r"[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s)"
 SIMPLE_NETEM = re.compile(
     rf"qdisc netem ([0-9a-f]+:) root(?: refcnt \d+)? limit (\d+)"
@@ -26,21 +30,66 @@ SIMPLE_NETEM = re.compile(
 )
 
 
-class ScenarioPhase(BaseModel):
+class ScenarioImpairment(BaseModel):
+    """Parámetros Netem de un sentido del enlace."""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=80)
-    duration_seconds: int = Field(ge=1, le=3600)
     delay_ms: float = Field(default=0, ge=0, le=60000)
     jitter_ms: float = Field(default=0, ge=0, le=60000)
     loss_percent: float = Field(default=0, ge=0, le=100)
+    # Longitud media de ráfaga en paquetes; con valor > 1 la pérdida sigue el modelo de Gilbert.
+    burst_length: float | None = Field(default=None, ge=1, le=1000)
+    rate_kbit: int | None = Field(default=None, ge=8, le=10_000_000)
 
     @model_validator(mode="after")
-    def validate_jitter(self) -> ScenarioPhase:
-        """El comando netem requiere una latencia base para añadir jitter."""
+    def validate_impairment(self):
+        """Rechaza combinaciones que netem no puede representar con exactitud."""
         if self.jitter_ms and not self.delay_ms:
             raise ValueError("El jitter requiere una latencia mayor que cero.")
+        if self.burst_length is not None and self.burst_length > 1:
+            if not 0 < self.loss_percent < 100:
+                raise ValueError("La pérdida en ráfagas requiere una pérdida media entre 0 y 100 %.")
+            if gilbert_parameters(self.loss_percent, self.burst_length)[0] > 100:
+                raise ValueError("La pérdida media es demasiado alta para esa longitud de ráfaga.")
         return self
+
+    def netem_args(self) -> list[str]:
+        """Traduce los parámetros a argumentos de `tc ... netem`."""
+        args: list[str] = []
+        if self.delay_ms:
+            args.extend(["delay", f"{self.delay_ms}ms"])
+            if self.jitter_ms:
+                args.append(f"{self.jitter_ms}ms")
+        if self.loss_percent:
+            if self.burst_length is not None and self.burst_length > 1:
+                # Gilbert simple: el estado malo pierde todos los paquetes y el bueno ninguno.
+                enter, leave = gilbert_parameters(self.loss_percent, self.burst_length)
+                args.extend(["loss", "gemodel", f"{enter:.4f}%", f"{leave:.4f}%"])
+            else:
+                args.extend(["loss", f"{self.loss_percent}%"])
+        if self.rate_kbit:
+            args.extend(["rate", f"{self.rate_kbit}kbit"])
+        return args
+
+
+def gilbert_parameters(loss_percent: float, burst_length: float) -> tuple[float, float]:
+    """Calcula p y r (en %) para una pérdida media y una ráfaga media dadas.
+
+    En el modelo de Gilbert simple la pérdida estacionaria es p / (p + r)
+    y la ráfaga media 1 / r, por lo que r = 1 / B y p = L · r / (1 − L).
+    """
+    leave = 100 / burst_length
+    loss = loss_percent / 100
+    return leave * loss / (1 - loss), leave
+
+
+class ScenarioPhase(ScenarioImpairment):
+    """Los parámetros heredados aplican al tráfico de salida; `ingress` al de entrada."""
+
+    name: str = Field(min_length=1, max_length=80)
+    duration_seconds: int = Field(ge=1, le=3600)
+    ingress: ScenarioImpairment | None = None
 
 
 class ScenarioProfile(BaseModel):
@@ -57,6 +106,11 @@ class ScenarioProfile(BaseModel):
             raise ValueError("La duración total no puede exceder una hora.")
         return self
 
+    @property
+    def uses_ingress(self) -> bool:
+        """Indica si alguna fase requiere el IFB de entrada."""
+        return any(phase.ingress is not None for phase in self.phases)
+
 
 class ScenarioRunRequest(BaseModel):
     profile: ScenarioProfile
@@ -70,6 +124,11 @@ class ScenarioStart(BaseModel):
     client_ip: str | None = None
     run_id: UUID | None = None
     expected_mode: Literal["dry-run", "host"] | None = None
+
+
+class ScenarioCapabilityQuery(BaseModel):
+    interface: str = Field(min_length=1, max_length=15, pattern=r"^[a-zA-Z0-9_.-]+$")
+    client_ip: str | None = None
 
 
 class ScenarioConflict(RuntimeError):
@@ -133,13 +192,66 @@ class ScenarioRunner:
         if self.active is not None:
             raise ScenarioConflict("Hay un escenario con la red reservada. Cancélalo o recupera su estado primero.")
 
-    def _qdisc(self, interface: str) -> str:
-        """Obtiene la única cola raíz de la interfaz para validar su formato."""
+    def _qdisc(self, interface: str, *, owned_ingress: bool = False) -> str:
+        """Obtiene la única cola raíz de la interfaz para validar su formato.
+
+        Con `owned_ingress` se ignora la cola `ingress` que la propia ejecución
+        instaló para redirigir la entrada al IFB; cualquier otra cola hija se rechaza.
+        """
         result = self.agent.runner.probe(["tc", "qdisc", "show", "dev", interface])
-        lines = [line.strip() for line in result.output.splitlines() if " root" in line]
-        if not result.ok or len(lines) != 1 or any(" parent " in line for line in result.output.splitlines()):
+        output = [line.strip() for line in result.output.splitlines() if line.strip()]
+        if owned_ingress:
+            output = [line for line in output if not INGRESS_QDISC.fullmatch(line)]
+        lines = [line for line in output if " root" in line]
+        if not result.ok or len(lines) != 1 or any(" parent " in line for line in output):
+            if any(FOREIGN_INGRESS.match(line) for line in output):
+                raise ScenarioConflict("La interfaz ya tiene una cola ingress o clsact ajena a WAN_SIM.")
             raise ScenarioConflict("No se pudo identificar una única cola raíz.")
         return lines[0]
+
+    def _link(self, name: str) -> dict | None:
+        """Devuelve los detalles del enlace o None si no existe."""
+        result = self.agent.runner.probe(["ip", "-j", "-d", "link", "show", "dev", name])
+        if not result.ok:
+            return None
+        try:
+            return json.loads(result.output)[0]
+        except (ValueError, IndexError):
+            return None
+
+    def _ifb_support(self) -> tuple[bool | None, str]:
+        """Comprueba sin modificar el host si el kernel ofrece el módulo IFB."""
+        if Path("/sys/module/ifb").exists():
+            return True, "Módulo IFB cargado."
+        if shutil.which("modprobe"):
+            probe = self.agent.runner.probe(["modprobe", "-n", "-q", "ifb"])
+            return (True, "Módulo IFB disponible.") if probe.ok else (False, "El kernel no ofrece el módulo IFB.")
+        return None, "Se confirmará el soporte IFB al iniciar."
+
+    def capabilities(self, interface: str, client_ip: str | None) -> dict:
+        """Describe qué parámetros admite la interfaz antes de iniciar una ejecución."""
+        if self.agent.execution_mode == "dry-run":
+            note = {"supported": True, "reason": "Simulación: no se modifica el host."}
+            return {"interface": interface, "mode": "dry-run", "egress": note, "ingress": dict(note),
+                    "rate": True, "burst_loss": True}
+        with self.lock:
+            if self.active is not None and self.active["profile"]["interface"] == interface:
+                reason = "La interfaz está reservada por una ejecución activa."
+                blocked = {"supported": False, "reason": reason}
+                return {"interface": interface, "mode": "host", "egress": blocked, "ingress": dict(blocked),
+                        "rate": False, "burst_loss": False}
+            try:
+                self._check_egress(interface, client_ip)
+                egress = {"supported": True, "reason": None}
+            except ScenarioConflict as error:
+                egress = {"supported": False, "reason": str(error)}
+        if egress["supported"]:
+            supported, reason = self._ifb_support()
+            ingress = {"supported": supported, "reason": reason}
+        else:
+            ingress = dict(egress)
+        return {"interface": interface, "mode": "host", "egress": egress, "ingress": ingress,
+                "rate": egress["supported"], "burst_loss": egress["supported"]}
 
     def _ifindex(self, interface: str) -> int:
         """Comprueba la identidad del enlace antes de modificar o restaurar su cola."""
@@ -176,16 +288,31 @@ class ScenarioRunner:
                     pending.append(dependent)
         return protected
 
-    def _capture_baseline(self, interface: str, client_ip: str | None) -> dict | None:
-        """Acepta únicamente colas que pueden reconstruirse con todos sus parámetros."""
-        if self.agent.execution_mode == "dry-run":
-            return None
+    def _check_egress(self, interface: str, client_ip: str | None) -> tuple[int, str]:
+        """Valida que la interfaz pueda degradarse y restaurarse sin pérdida de datos."""
         if not self.allow_host:
             raise ScenarioConflict("La ejecución real requiere el agente nativo.")
         if interface == "lo" or interface in self._protected_interfaces(client_ip):
             raise ScenarioConflict("La interfaz forma parte de la ruta de administración.")
         index = self._ifindex(interface)
         original = self._qdisc(interface)
+        if not re.fullmatch(r"qdisc noqueue 0: root(?: refcnt \d+)?", original):
+            match = SIMPLE_NETEM.fullmatch(original)
+            if not match or match[1] == OWNED_HANDLE:
+                raise ScenarioConflict("La cola previa tiene propiedades que WAN_SIM no puede restaurar íntegramente.")
+        return index, original
+
+    def _capture_baseline(self, profile: ScenarioProfile, client_ip: str | None) -> dict | None:
+        """Acepta únicamente colas que pueden reconstruirse con todos sus parámetros."""
+        if self.agent.execution_mode == "dry-run":
+            return None
+        interface = profile.interface
+        index, original = self._check_egress(interface, client_ip)
+        if profile.uses_ingress:
+            supported, reason = self._ifb_support()
+            if supported is False:
+                raise ScenarioConflict(f"No se puede degradar la entrada: {reason}")
+            # _check_egress ya rechazó colas ingress/clsact previas; sin ellas no hay filtros de entrada.
         if re.fullmatch(r"qdisc noqueue 0: root(?: refcnt \d+)?", original):
             args = []
         else:
@@ -219,7 +346,7 @@ class ScenarioRunner:
                     raise ScenarioConflict("El identificador ya pertenece a otra ejecución.")
                 return previous
             self.ensure_idle()
-            baseline = self._capture_baseline(profile.interface, client_ip)
+            baseline = self._capture_baseline(profile, client_ip)
             run = {
                 "id": str(run_id or uuid4()), "profile_id": str(profile_id) if profile_id else None, "profile": profile.model_dump(),
                 "actor": actor, "mode": mode, "status": "RUNNING",
@@ -253,19 +380,16 @@ class ScenarioRunner:
             if run["baseline"]:
                 if self._ifindex(profile.interface) != run["baseline"]["ifindex"]:
                     raise ScenarioConflict("La identidad de la interfaz cambió.")
-                current = self._qdisc(profile.interface)
+                if index == 0 and profile.uses_ingress:
+                    self._setup_ingress(run)
+                current = self._qdisc(profile.interface, owned_ingress=bool(run.get("ingress_resources")))
                 if not self._is_owned(current) and self._normalize(current) != self._normalize(run["baseline"]["qdisc"]):
                     raise ScenarioConflict("La cola raíz cambió fuera de WAN_SIM.")
-                command = ["tc", "qdisc", "replace", "dev", profile.interface, "root", "handle", OWNED_HANDLE, "netem"]
-                if phase.delay_ms:
-                    command.extend(["delay", f"{phase.delay_ms}ms"])
-                    if phase.jitter_ms:
-                        command.append(f"{phase.jitter_ms}ms")
-                if phase.loss_percent:
-                    command.extend(["loss", f"{phase.loss_percent}%"])
-                result = self.agent.runner.run(command)
-                if not result.ok:
-                    raise ScenarioConflict(result.output or "No se pudo aplicar la fase.")
+                # La salida se degrada en la propia interfaz; la entrada, en el IFB que la refleja.
+                self._replace_netem(profile.interface, phase.netem_args())
+                if run.get("ingress_resources"):
+                    ingress = phase.ingress.netem_args() if phase.ingress else []
+                    self._replace_netem(run["ingress_resources"]["ifb"], ingress)
             run["phase_index"] = index
             run["phases"].append({"index": index, "started_at": timestamp()})
             self._save(run)
@@ -276,6 +400,68 @@ class ScenarioRunner:
         self.timer = Timer(phase.duration_seconds, self._on_timeout, args=(run["id"],))
         self.timer.daemon = True
         self.timer.start()
+
+    def _replace_netem(self, device: str, args: list[str]) -> None:
+        """Instala la cola propia de la fase; sin argumentos netem deja pasar el tráfico."""
+        command = ["tc", "qdisc", "replace", "dev", device, "root", "handle", OWNED_HANDLE, "netem", *args]
+        result = self.agent.runner.run(command)
+        if not result.ok:
+            raise ScenarioConflict(result.output or "No se pudo aplicar la fase.")
+
+    def _setup_ingress(self, run: dict) -> None:
+        """Crea el IFB y redirige la entrada de la interfaz hacia él.
+
+        Cada recurso se registra en disco antes de crearse, de modo que la
+        recuperación tras un reinicio del agente retire solo lo que creó esta ejecución.
+        """
+        interface = run["profile"]["interface"]
+        name = f"{IFB_PREFIX}{run['id'].replace('-', '')[:8]}"
+        if self._link(name) is not None:
+            raise ScenarioConflict(f"Ya existe un enlace {name} que no pertenece a esta ejecución.")
+        run["ingress_resources"] = {"ifb": name, "device": True, "qdisc": False}
+        self._save(run)
+        for command in (["ip", "link", "add", name, "type", "ifb"], ["ip", "link", "set", name, "up"]):
+            result = self.agent.runner.run(command)
+            if not result.ok:
+                raise ScenarioConflict(f"No se pudo crear el IFB de entrada: {result.output}")
+        run["ingress_resources"]["qdisc"] = True
+        self._save(run)
+        for command in (
+            ["tc", "qdisc", "add", "dev", interface, "handle", "ffff:", "ingress"],
+            ["tc", "filter", "add", "dev", interface, "parent", "ffff:", "protocol", "all", "prio", "1",
+             "u32", "match", "u32", "0", "0", "action", "mirred", "egress", "redirect", "dev", name],
+        ):
+            result = self.agent.runner.run(command)
+            if not result.ok:
+                raise ScenarioConflict(f"No se pudo redirigir la entrada al IFB: {result.output}")
+
+    def _release_ingress(self, run: dict) -> None:
+        """Retira únicamente la cola ingress y el IFB registrados por la ejecución."""
+        resources = run.get("ingress_resources")
+        if not resources or resources.get("released"):
+            return
+        baseline = run["baseline"]
+        interface = run["profile"]["interface"]
+        # Tras reiniciar el host el kernel ya eliminó ambos recursos.
+        if self._boot_id() == baseline["boot_id"]:
+            if not self.allow_host or self.agent.execution_mode != "host":
+                raise ScenarioConflict("Recupera la ejecución desde el agente en modo host.")
+            link = self._link(interface)
+            if resources.get("qdisc") and link is not None and link.get("ifindex") == baseline["ifindex"]:
+                shown = self.agent.runner.probe(["tc", "qdisc", "show", "dev", interface])
+                if any(INGRESS_QDISC.fullmatch(line.strip()) for line in shown.output.splitlines()):
+                    result = self.agent.runner.run(["tc", "qdisc", "del", "dev", interface, "ingress"])
+                    if not result.ok:
+                        raise ScenarioConflict(result.output or "No se pudo retirar la cola ingress.")
+            device = self._link(resources["ifb"])
+            if resources.get("device") and device is not None:
+                if device.get("linkinfo", {}).get("info_kind") != "ifb":
+                    raise ScenarioConflict(f"{resources['ifb']} ya no es el IFB de la ejecución. Se requiere intervención.")
+                result = self.agent.runner.run(["ip", "link", "del", resources["ifb"]])
+                if not result.ok or self._link(resources["ifb"]) is not None:
+                    raise ScenarioConflict(result.output or "No se pudo retirar el IFB de entrada.")
+        resources["released"] = True
+        self._save(run)
 
     @staticmethod
     def _is_owned(qdisc: str) -> bool:
@@ -292,6 +478,8 @@ class ScenarioRunner:
         baseline = run["baseline"]
         if baseline is None:
             return
+        # Primero la entrada: después la interfaz vuelve a tener una única cola raíz.
+        self._release_ingress(run)
         interface = run["profile"]["interface"]
         current = self._qdisc(interface)
         if self._boot_id() != baseline["boot_id"]:

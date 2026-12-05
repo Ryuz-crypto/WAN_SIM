@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import type { NetworkInterface, ScenarioDraft, ScenarioPhase, ScenarioProfile, ScenarioReport, ScenarioRun } from './types'
+import type { NetworkInterface, ScenarioCapabilities, ScenarioDraft, ScenarioImpairment, ScenarioPhase, ScenarioProfile, ScenarioReport, ScenarioRun } from './types'
 
 type Props = {
   interfaces: NetworkInterface[]
@@ -15,6 +15,45 @@ const phaseFields = [
   { key: 'jitter_ms', label: 'Jitter (ms)', min: 0, max: 60000, step: 'any' },
   { key: 'loss_percent', label: 'Pérdida (%)', min: 0, max: 100, step: 'any' },
 ] as const
+
+// Parámetros opcionales: un campo vacío se envía como null y netem no los aplica.
+const optionalFields = [
+  { key: 'rate_kbit', label: 'Caudal (kbit/s)', min: 8, max: 10000000, step: 1 },
+  { key: 'burst_length', label: 'Ráfaga media (paquetes)', min: 1, max: 1000, step: 'any' },
+] as const
+
+const ingressFields = [
+  { key: 'delay_ms', label: 'Latencia (ms)', min: 0, max: 60000, step: 'any' },
+  { key: 'jitter_ms', label: 'Jitter (ms)', min: 0, max: 60000, step: 'any' },
+  { key: 'loss_percent', label: 'Pérdida (%)', min: 0, max: 100, step: 'any' },
+  ...optionalFields,
+] as const
+
+const emptyIngress = (): ScenarioImpairment => ({ delay_ms: 0, jitter_ms: 0, loss_percent: 0, burst_length: null, rate_kbit: null })
+
+const isOptional = (key: string) => key === 'rate_kbit' || key === 'burst_length'
+
+// Convierte el valor de un campo opcional respetando el vacío como "sin límite".
+const optional = (value: string) => value === '' ? null : Number(value)
+
+// Determina si la interfaz rechazará el perfil antes de iniciarlo.
+function incompatibility(phases: ScenarioPhase[], caps?: ScenarioCapabilities): string {
+  if (!caps) return ''
+  if (caps.egress.supported === false) return caps.egress.reason ?? 'La interfaz no admite escenarios.'
+  if (phases.some(phase => phase.ingress) && caps.ingress.supported === false) return `Entrada no disponible: ${caps.ingress.reason ?? 'sin soporte IFB'}`
+  return ''
+}
+
+// Resume el soporte de la interfaz para mostrarlo junto al selector.
+function capabilityText(caps: ScenarioCapabilities): string {
+  const state = (value: boolean | null) => value === null ? 'por confirmar' : value ? 'disponible' : 'no disponible'
+  return [
+    `Salida ${state(caps.egress.supported)}`,
+    `Entrada (IFB) ${state(caps.ingress.supported)}`,
+    `Caudal ${state(caps.rate)}`,
+    `Ráfagas ${state(caps.burst_loss)}`,
+  ].join(' · ')
+}
 
 const statusLabels: Record<ScenarioRun['status'], string> = {
   RUNNING: 'En ejecución', COMPLETED: 'Completado', CANCELLED: 'Cancelado',
@@ -39,6 +78,7 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
   const [busy, setBusy] = useState(false)
   const [runsError, setRunsError] = useState('')
   const [report, setReport] = useState<ScenarioReport | null>(null)
+  const [capabilities, setCapabilities] = useState<Record<string, ScenarioCapabilities>>({})
   const active = runs.some(run => run.status === 'RUNNING' || run.status === 'RECOVERY_PENDING')
 
   useEffect(() => {
@@ -65,9 +105,26 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
     return () => { mounted = false; window.clearTimeout(timeout) }
   }, [onNotice])
 
+  // Consulta las capacidades de cada interfaz usada por el borrador o los perfiles guardados.
+  useEffect(() => {
+    const wanted = [...new Set([draft.interface, ...profiles.map(profile => profile.interface)].filter(Boolean))]
+    let mounted = true
+    for (const device of wanted) {
+      void api.scenarioCapabilities(device).then(caps => {
+        if (mounted) setCapabilities(previous => ({ ...previous, [device]: caps }))
+      }).catch(() => undefined)
+    }
+    return () => { mounted = false }
+  }, [draft.interface, profiles, active])
+
   // Cambia solo la fase editada y conserva el orden del escenario.
   function updatePhase(index: number, patch: Partial<ScenarioPhase>) {
     setDraft(current => ({ ...current, phases: current.phases.map((phase, i) => i === index ? { ...phase, ...patch } : phase) }))
+  }
+
+  // Cambia un parámetro del sentido de entrada de la fase.
+  function updateIngress(index: number, patch: Partial<ScenarioImpairment>) {
+    setDraft(current => ({ ...current, phases: current.phases.map((phase, i) => i === index ? { ...phase, ingress: { ...(phase.ingress ?? emptyIngress()), ...patch } } : phase) }))
   }
 
   // Carga una copia editable del perfil sin incluir su ID en el cuerpo de la API.
@@ -123,6 +180,12 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
             {interfaces.map(item => <option key={item.name} value={item.name} disabled={mode === 'host' && (item.is_management || item.name === 'lo')}>{item.name}</option>)}
           </select></div>
         </div>
+        {draft.interface && capabilities[draft.interface] && <p aria-label="Capacidades de la interfaz">
+          {capabilityText(capabilities[draft.interface])}
+          {capabilities[draft.interface].egress.reason && ` · ${capabilities[draft.interface].egress.reason}`}
+          {capabilities[draft.interface].egress.supported && capabilities[draft.interface].ingress.reason && ` · ${capabilities[draft.interface].ingress.reason}`}
+        </p>}
+        {incompatibility(draft.phases, capabilities[draft.interface]) && <p role="alert">{incompatibility(draft.phases, capabilities[draft.interface])}</p>}
         {draft.phases.map((phase, index) => <fieldset key={index}>
           <legend>Fase {index + 1}</legend>
           <div className="button-row">
@@ -130,8 +193,21 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
             {phaseFields.map(field => <label key={field.key}>{field.label}
               <input required type="number" min={field.min} max={field.max} step={field.step} value={phase[field.key]} onChange={event => updatePhase(index, { [field.key]: Number(event.target.value) })} />
             </label>)}
+            {optionalFields.map(field => <label key={field.key}>{field.label}
+              <input type="number" min={field.min} max={field.max} step={field.step} placeholder="Sin límite" value={phase[field.key] ?? ''} onChange={event => updatePhase(index, { [field.key]: optional(event.target.value) })} />
+            </label>)}
+            <label><input type="checkbox" checked={Boolean(phase.ingress)} onChange={event => updatePhase(index, { ingress: event.target.checked ? emptyIngress() : null })} /> Degradar entrada</label>
             <button type="button" className="secondary-button compact" disabled={draft.phases.length === 1} onClick={() => setDraft({ ...draft, phases: draft.phases.filter((_, i) => i !== index) })}>Quitar fase</button>
           </div>
+          {phase.ingress && <div className="button-row" aria-label={`Entrada de la fase ${index + 1}`}>
+            <strong>Entrada</strong>
+            {ingressFields.map(field => <label key={field.key}>{field.label}
+              <input type="number" min={field.min} max={field.max} step={field.step}
+                required={!isOptional(field.key)} placeholder={isOptional(field.key) ? 'Sin límite' : undefined}
+                value={phase.ingress?.[field.key] ?? ''}
+                onChange={event => updateIngress(index, { [field.key]: isOptional(field.key) ? optional(event.target.value) : Number(event.target.value) })} />
+            </label>)}
+          </div>}
         </fieldset>)}
         <div className="button-row">
           <button type="button" className="secondary-button" disabled={draft.phases.length >= 20} onClick={() => setDraft({ ...draft, phases: [...draft.phases, { ...example().phases[0], name: 'Nueva fase' }] })}>Añadir fase</button>
@@ -141,10 +217,13 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
       </form>}
       <ul>
         {profiles.map(profile => <li key={profile.id} className="button-row">
-          <strong>{profile.name}</strong> <span>{profile.interface} · {profile.phases.length} fases</span>
+          <strong>{profile.name}</strong> <span>{profile.interface} · {profile.phases.length} fases{profile.phases.some(phase => phase.ingress) ? ' · entrada y salida' : ''}</span>
           {canOperate && <>
             <button className="secondary-button compact" disabled={busy} onClick={() => edit(profile)}>Editar</button>
-            <button className="primary-button compact" disabled={busy || active || Boolean(runsError) || !mode} onClick={() => void control(profile.id, false)}>Iniciar</button>
+            <button className="primary-button compact" title={incompatibility(profile.phases, capabilities[profile.interface]) || undefined}
+              disabled={busy || active || Boolean(runsError) || !mode || Boolean(incompatibility(profile.phases, capabilities[profile.interface]))}
+              onClick={() => void control(profile.id, false)}>Iniciar</button>
+            {incompatibility(profile.phases, capabilities[profile.interface]) && <span role="note">{incompatibility(profile.phases, capabilities[profile.interface])}</span>}
           </>}
         </li>)}
       </ul>
