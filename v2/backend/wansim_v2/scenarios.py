@@ -144,15 +144,37 @@ class ScenarioRunner:
         """Identifica el arranque del kernel al que pertenece la cola guardada."""
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
+    def _protected_interfaces(self, client_ip: str | None) -> set[str]:
+        """Incluye los puertos y enlaces subyacentes de la ruta de administración."""
+        protected = set(self.agent._management_path(client_ip)["interfaces"])
+        result = self.agent.runner.probe(["ip", "-j", "link", "show"])
+        if not result.ok or not protected:
+            raise ScenarioConflict("No se pudo verificar la ruta de administración.")
+        links = json.loads(result.output)
+        names = {entry["ifindex"]: entry["ifname"] for entry in links}
+        pending = list(protected)
+        while pending:
+            name = pending.pop()
+            for entry in links:
+                if entry.get("master") == name:
+                    dependent = entry["ifname"]
+                elif entry["ifname"] == name and "link_netnsid" not in entry:
+                    dependent = entry.get("link") or names.get(entry.get("link_index"))
+                else:
+                    continue
+                if dependent and dependent not in protected:
+                    protected.add(dependent)
+                    pending.append(dependent)
+        return protected
+
     def _capture_baseline(self, interface: str, client_ip: str | None) -> dict | None:
         """Acepta únicamente colas que pueden reconstruirse con todos sus parámetros."""
         if self.agent.execution_mode == "dry-run":
             return None
         if not self.allow_host:
             raise ScenarioConflict("La ejecución real requiere el agente nativo.")
-        management = self.agent._management_path(client_ip)
-        if not management["interfaces"] or interface in management["interfaces"] or interface == "lo":
-            raise ScenarioConflict("La interfaz está protegida o no se pudo verificar la ruta de administración.")
+        if interface == "lo" or interface in self._protected_interfaces(client_ip):
+            raise ScenarioConflict("La interfaz forma parte de la ruta de administración.")
         index = self._ifindex(interface)
         original = self._qdisc(interface)
         if re.fullmatch(r"qdisc noqueue 0: root(?: refcnt \d+)?", original):

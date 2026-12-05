@@ -34,10 +34,13 @@ class SimulatedTC(CommandRunner):
         self.qdisc = BASELINE
         self.fail_restore = False
         self.restore_command = None
+        self.links = [{"ifname": "mgmt0", "ifindex": 1}, {"ifname": "bench0", "ifindex": 41}]
 
     def probe(self, command, **_):
         if command[0] == "tc":
             return CommandResult(True, command, self.qdisc)
+        if command == ["ip", "-j", "link", "show"]:
+            return CommandResult(True, command, json.dumps(self.links))
         if command[:4] == ["ip", "-j", "link", "show"]:
             return CommandResult(True, command, '[{"ifindex": 41}]')
         return CommandResult(True, command, json.dumps([{"dev": "mgmt0"}]))
@@ -113,6 +116,15 @@ class ScenarioTests(unittest.TestCase):
         profile = ScenarioProfile.model_validate({**EXAMPLE, "interface": "mgmt0"})
         with self.assertRaisesRegex(ScenarioConflict, "administración"):
             self.manager.start(uuid4(), profile, "operador", None)
+
+    def test_protects_bridge_port_under_a_management_vlan(self):
+        self.tc.links = [
+            {"ifname": "mgmt0", "ifindex": 1, "link": "bridge0"},
+            {"ifname": "bridge0", "ifindex": 2},
+            {"ifname": "bench0", "ifindex": 41, "master": "bridge0"},
+        ]
+        with self.assertRaisesRegex(ScenarioConflict, "administración"):
+            self.start()
 
     def test_api_auth_copy_edit_conflict_and_cancel(self):
         app = create_app(self.root, NetworkAgent(CommandRunner("dry-run")), api_key=KEY)
