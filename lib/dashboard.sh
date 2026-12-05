@@ -424,7 +424,7 @@ PREBETA_TEMPLATE=r"""
 <!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Pre-beta ReactUI - Ryuz WAN Simulator</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css' rel='stylesheet'><script src='https://unpkg.com/react@18/umd/react.development.js'></script><script src='https://unpkg.com/react-dom@18/umd/react-dom.development.js'></script><script src='https://unpkg.com/@babel/standalone/babel.min.js'></script><style>:root{--g:#01a982;--ink:#18212a;--cyan:#00c8ff;--purple:#614ad3;--mag:#ff5a7a;--bg:#f4faf8}body{background:radial-gradient(circle at 12% 0%,rgba(1,169,130,.22),transparent 28%),linear-gradient(135deg,#f7fffc,#eef6ff 58%,#fff7fb);color:var(--ink);min-height:100vh}.panel{background:rgba(255,255,255,.96);border:1px solid rgba(1,169,130,.25);border-top:5px solid var(--g);border-radius:8px;padding:18px;box-shadow:0 18px 42px rgba(24,33,42,.12)}.pill{display:inline-flex;gap:6px;align-items:center;border-radius:999px;padding:4px 10px;background:#e9faf5;color:#0b645c;font-weight:700}.btn-primary{background:var(--g);border-color:var(--g);color:#071512;font-weight:700}.btn-outline-dark{border-color:var(--g)}.diagram{background:#10251f;color:#dffcf3;border-radius:8px;padding:14px;white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace}.service-ok{color:#078765;font-weight:700}.service-bad{color:#b42318;font-weight:700}.table{--bs-table-bg:transparent}</style></head><body><div id='root'></div><script type='text/babel'>
 const {useEffect,useState}=React;
 const emptyDraft={topology:'nat',l3:{segment:'10.254',links:[{wan:'',lan:'',vlans:10,startVlan:100,baseOctet:10}]},bridge:{pairs:[{in:'',out:''},{in:'',out:''},{in:'',out:''}]},telegram:{bots:[{name:'principal',token:'',chatId:''}]}};
-# Muestra el estado del host y los controles de configuración del panel integrado.
+// Muestra el estado del host y los controles de configuración del panel integrado.
 function App(){
   const [state,setState]=useState(null); const [draft,setDraft]=useState(emptyDraft); const [msg,setMsg]=useState('');
   // Carga el estado y el borrador de configuración desde el panel.
@@ -477,7 +477,7 @@ REACTUI_STAGE_TEMPLATE=r"""
 <script type="text/babel">
 const {useEffect,useState}=React;
 const emptyDraft={topology:'nat',l3:{segment:'10.254',links:[{wan:'',lan:'',lanMode:'vlan',vlans:10,startVlan:100,baseOctet:10,wanMode:'dhcp',wanIp:'',wanMask:'24',wanGateway:''}]},bridge:{pairs:[{in:'',out:''},{in:'',out:''},{in:'',out:''}]},telegram:{bots:[{name:'principal',token:'',chatId:''}]}};
-# Muestra el estado del host y los controles de configuración del panel integrado.
+// Muestra el estado del host y los controles de configuración del panel integrado.
 function App(){
   const [state,setState]=useState(null),[draft,setDraft]=useState(emptyDraft),[result,setResult]=useState(null),[linuxPassword,setLinuxPassword]=useState(''),[live,setLive]=useState({iface:'',delay:0,jitter:0,loss:0});
   // Carga el estado y el borrador de configuración desde el panel.
