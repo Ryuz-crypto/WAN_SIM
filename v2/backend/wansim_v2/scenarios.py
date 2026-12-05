@@ -21,6 +21,7 @@ DURATION = r"[0-9]+(?:\.[0-9]+)?(?:ns|us|ms|s)"
 SIMPLE_NETEM = re.compile(
     rf"qdisc netem ([0-9a-f]+:) root(?: refcnt \d+)? limit (\d+)"
     rf"(?: delay ({DURATION})(?:\s+({DURATION}))?)?(?: loss ([0-9]+(?:\.[0-9]+)?%))?"
+    r"(?: seed (\d+))?"
 )
 
 
@@ -167,6 +168,9 @@ class ScenarioRunner:
                 args.append(match[4])
             if match[5]:
                 args.extend(["loss", match[5]])
+            # Las versiones recientes de tc también muestran la semilla que asigna el kernel.
+            if match[6]:
+                args.extend(["seed", match[6]])
         return {"boot_id": self._boot_id(), "ifindex": index, "qdisc": original, "args": args}
 
     def start(self, profile_id: UUID, profile: ScenarioProfile, actor: str, client_ip: str | None) -> dict:

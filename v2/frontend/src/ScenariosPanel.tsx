@@ -104,11 +104,11 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
       {canOperate && <form onSubmit={save}>
         <div className="button-row">
           <label>Nombre<input required maxLength={80} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-          <label>Interfaz<select required value={draft.interface} onChange={event => setDraft({ ...draft, interface: event.target.value })}>
+          <div><label htmlFor="scenario-interface">Interfaz</label><select id="scenario-interface" required value={draft.interface} onChange={event => setDraft({ ...draft, interface: event.target.value })}>
             <option value="">Selecciona una interfaz</option>
             {draft.interface && !interfaces.some(item => item.name === draft.interface) && <option value={draft.interface}>{draft.interface}</option>}
             {interfaces.map(item => <option key={item.name} value={item.name} disabled={mode === 'host' && (item.is_management || item.name === 'lo')}>{item.name}</option>)}
-          </select></label>
+          </select></div>
         </div>
         {draft.phases.map((phase, index) => <fieldset key={index}>
           <legend>Fase {index + 1}</legend>

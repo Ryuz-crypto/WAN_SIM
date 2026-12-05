@@ -134,7 +134,10 @@ def exercise_scenario_restart(agent: NetworkAgent, root: Path) -> dict:
         profile = ScenarioProfile(name="Interrupción", interface=interface, phases=[
             {"name": "Degradación", "duration_seconds": 120, "delay_ms": 200, "loss_percent": 5},
         ])
-        run = client.start_scenario_run(uuid4(), profile, "ci", None)
+        try:
+            run = client.start_scenario_run(uuid4(), profile, "ci", None)
+        except ScenarioConflict as error:
+            raise AssertionError(f"No se pudo iniciar con la cola {previous['raw']!r}: {error}") from error
         assert run["status"] == "RUNNING", run
         assert "7a51:" in output("tc", "qdisc", "show", "dev", interface)
         try:

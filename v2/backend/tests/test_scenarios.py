@@ -33,6 +33,7 @@ class SimulatedTC(CommandRunner):
         self.mode = "host"
         self.qdisc = BASELINE
         self.fail_restore = False
+        self.restore_command = None
 
     def probe(self, command, **_):
         if command[0] == "tc":
@@ -44,7 +45,13 @@ class SimulatedTC(CommandRunner):
     def run(self, command, **_):
         if "8001:" in command and self.fail_restore:
             return CommandResult(False, command, "restoration failed")
-        self.qdisc = BASELINE if "8001:" in command else "qdisc netem 7a51: root limit 1000"
+        if "8001:" in command:
+            self.restore_command = command
+            self.qdisc = BASELINE
+            if "seed" in command:
+                self.qdisc += f" seed {command[-1]}"
+        else:
+            self.qdisc = "qdisc netem 7a51: root limit 1000"
         return CommandResult(True, command, "")
 
 
@@ -71,6 +78,13 @@ class ScenarioTests(unittest.TestCase):
         self.manager._on_timeout(run["id"])
         self.assertEqual(self.manager.get(UUID(run["id"]))["status"], "COMPLETED")
         self.assertEqual(self.tc.qdisc, BASELINE)
+
+    def test_restores_seed_reported_by_recent_iproute2(self):
+        self.tc.qdisc = BASELINE + " seed 18446744073709551615"
+        run = self.start()
+        self.assertEqual(self.manager.cancel(UUID(run["id"]))["status"], "CANCELLED")
+        self.assertEqual(self.tc.restore_command[-2:], ["seed", "18446744073709551615"])
+        self.assertEqual(self.tc.qdisc, BASELINE + " seed 18446744073709551615")
 
     def test_interrupt_restores_and_does_not_resume_the_next_phase(self):
         run = self.start()
