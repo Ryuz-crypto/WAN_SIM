@@ -1,6 +1,6 @@
 import type {
   AppearanceSettings, AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, GitHubTokenStatus, Identity, Overview, PacketCapture, PlanReview, ReleaseStatus, TlsStatus,
-  HostBackup, RecoverySnapshot, TelegramBot, TelegramBotCreated, TelegramDiscovery, TelegramPermission, User, UserRole,
+  HostBackup, RecoverySnapshot, ScenarioDraft, ScenarioProfile, ScenarioRun, TelegramBot, TelegramBotCreated, TelegramDiscovery, TelegramPermission, User, UserRole,
 } from './types'
 
 let operatorKey = ''
@@ -117,6 +117,16 @@ export const api = {
   restoreLastKnownGood: (confirmation: string) => request<Deployment>('/api/v2/recovery/last-known-good', { method: 'POST', body: JSON.stringify({ confirmation }) }),
   // Consulta los eventos del registro de auditoría.
   auditEvents: () => request<AuditEvent[]>('/api/v2/audit/events'),
+  // Consulta los perfiles de escenario guardados.
+  scenarios: () => request<ScenarioProfile[]>('/api/v2/scenarios'),
+  // Guarda un perfil nuevo o reemplaza el perfil editado.
+  saveScenario: (profile: ScenarioDraft, id?: string) => request<ScenarioProfile>(id ? `/api/v2/scenarios/${id}` : '/api/v2/scenarios', { method: id ? 'PUT' : 'POST', body: JSON.stringify(profile) }),
+  // Actualiza el historial y el progreso de la ejecución activa.
+  scenarioRuns: () => request<ScenarioRun[]>('/api/v2/scenario-runs'),
+  // Ejecuta una copia del perfil guardado.
+  startScenario: (id: string) => request<ScenarioRun>(`/api/v2/scenario-runs/${id}`, { method: 'POST' }),
+  // Cancela la ejecución o reintenta recuperar su cola.
+  cancelScenario: (id: string) => request<ScenarioRun>(`/api/v2/scenario-runs/${id}/cancel`, { method: 'POST' }),
   // Consulta la versión instalada y las publicaciones disponibles.
   releases: () => request<ReleaseStatus>('/api/v2/system/releases'),
   // Consulta si hay una credencial de GitHub configurada para las actualizaciones.

@@ -38,6 +38,7 @@ class OperationsService:
     def __init__(self, repository: ConfigRepository, agent: NetworkAgent):
         self.repository = repository
         self.agent = agent
+        self.local_scenarios = None
         self._traffic_sample: dict[str, tuple[float, int, int]] = {}
 
     # Reúne los indicadores de red y servicios que muestra el panel de operaciones.
@@ -63,6 +64,10 @@ class OperationsService:
 
     # Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
     def netem(self, interface: str, delay_ms: float, jitter_ms: float, loss_percent: float) -> dict:
+        if self.local_scenarios is not None:
+            with self.local_scenarios.lock:
+                self.local_scenarios.ensure_idle()
+                return self.agent.apply_netem(interface, delay_ms, jitter_ms, loss_percent)
         return self.agent.apply_netem(interface, delay_ms, jitter_ms, loss_percent)
 
     # Solicita el reinicio del servicio seleccionado.

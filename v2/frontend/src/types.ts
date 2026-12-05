@@ -80,3 +80,28 @@ export type TlsStatus = {
   installed: boolean; valid?: boolean; mode: string; subject?: string; issuer?: string
   expires_at?: string; serial?: string; error?: string
 }
+
+export type ScenarioPhase = {
+  name: string
+  duration_seconds: number
+  delay_ms: number
+  jitter_ms: number
+  loss_percent: number
+}
+
+export type ScenarioDraft = { name: string; interface: string; phases: ScenarioPhase[] }
+export type ScenarioProfile = ScenarioDraft & { id: string }
+export type ScenarioRun = {
+  id: string
+  profile_id: string
+  profile: ScenarioDraft
+  actor: string
+  mode: 'dry-run' | 'host'
+  status: 'RUNNING' | 'COMPLETED' | 'CANCELLED' | 'FAILED' | 'INTERRUPTED' | 'RECOVERY_PENDING'
+  created_at: string
+  finished_at: string | null
+  phase_index: number | null
+  phases: Array<{ index: number; started_at: string }>
+  error: string | null
+  recovery_error?: string
+}

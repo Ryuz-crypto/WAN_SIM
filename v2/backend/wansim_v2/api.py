@@ -4,6 +4,8 @@ import os
 from datetime import datetime
 from ipaddress import ip_address
 from pathlib import Path
+from threading import Lock
+from uuid import UUID
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse, Response
@@ -21,6 +23,7 @@ from .operations import OperationsService
 from .repository import ConfigRepository
 from .security import ApiKeyGuard
 from .service import DeploymentService
+from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioRunner
 from .telegram import TelegramGateway, TelegramService
 
 SESSION_COOKIE = "wansim_session"
@@ -62,11 +65,26 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     app.state.telegram = telegram
     app.state.auth = auth
 
+    remote = service.agent if isinstance(service.agent, RemoteNetworkAgent) else None
+    local_runs = None if remote else ScenarioRunner(service.agent, root / "local-scenario-runs", Lock())
+    if remote:
+        service.scenario_idle = remote.ensure_scenario_idle
+    else:
+        service.scenario_idle = local_runs.ensure_idle
+        operations.local_scenarios = local_runs
+
+    @app.exception_handler(ScenarioConflict)
+    async def scenario_conflict(_request: Request, error: ScenarioConflict) -> JSONResponse:
+        """Devuelve el conflicto de reserva al operador."""
+        return JSONResponse(status_code=423, content={"detail": str(error)})
+
     # Arranca las tareas de reconciliación y de recepción de mensajes.
     @app.on_event("startup")
     def start_background_services() -> None:
-        if isinstance(service.agent, RemoteNetworkAgent):
+        if remote:
             service.start_reconciliation()
+        else:
+            local_runs.recover()
         if os.getenv("WANSIM_TELEGRAM_POLLING", "1") != "0":
             telegram.start_polling()
 
@@ -75,6 +93,8 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     def stop_background_services() -> None:
         service.stop_reconciliation()
         telegram.stop_polling()
+        if local_runs:
+            local_runs.stop()
 
     # Extrae la credencial de sesión de la solicitud entrante.
     def session_token(request: Request) -> str | None:
@@ -244,6 +264,88 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise HTTPException(status_code=400, detail=result.get("error", result.get("output", "No se pudo aplicar netem.")))
         audit(request, "netem.apply", payload.interface, {"delay_ms": payload.delay_ms, "jitter_ms": payload.jitter_ms, "loss_percent": payload.loss_percent})
         return result
+
+    @app.get("/api/v2/scenarios")
+    def list_scenarios(request: Request) -> list[dict]:
+        """Lista los perfiles disponibles para la vista de escenarios."""
+        require_role(request, UserRole.VIEWER)
+        return repository.list_scenario_profiles()
+
+    @app.post("/api/v2/scenarios", status_code=201)
+    def create_scenario(payload: ScenarioProfile, request: Request) -> dict:
+        """Guarda un escenario nuevo y registra quién lo creó."""
+        require_role(request, UserRole.OPERATOR)
+        profile = repository.save_scenario_profile(payload.model_dump())
+        audit(request, "scenario.create", profile["id"])
+        return profile
+
+    @app.put("/api/v2/scenarios/{profile_id}")
+    def update_scenario(profile_id: UUID, payload: ScenarioProfile, request: Request) -> dict:
+        """Actualiza el perfil usado en las próximas ejecuciones."""
+        require_role(request, UserRole.OPERATOR)
+        try:
+            profile = repository.save_scenario_profile(payload.model_dump(), str(profile_id))
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        audit(request, "scenario.update", str(profile_id))
+        return profile
+
+    @app.get("/api/v2/scenario-runs")
+    def list_scenario_runs(request: Request) -> list[dict]:
+        """Lista las últimas ejecuciones, incluida la que reserva la red."""
+        require_role(request, UserRole.VIEWER)
+        try:
+            return remote.list_scenario_runs() if remote else local_runs.list()
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/api/v2/scenario-runs/{run_id}")
+    def get_scenario_run(run_id: UUID, request: Request) -> dict:
+        """Devuelve el estado y el historial de fases de una ejecución."""
+        require_role(request, UserRole.VIEWER)
+        try:
+            return remote.get_scenario_run(run_id) if remote else local_runs.get(run_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.post("/api/v2/scenario-runs/{profile_id}", status_code=201)
+    def start_scenario_run(profile_id: UUID, request: Request) -> dict:
+        """Copia el perfil e inicia una prueba sin solaparla con un despliegue."""
+        identity = require_role(request, UserRole.OPERATOR)
+        profile = repository.get_scenario_profile(str(profile_id))
+        if profile is None:
+            raise HTTPException(status_code=404, detail="Perfil no encontrado.")
+        args = (profile_id, ScenarioProfile.model_validate(profile), identity["username"], request_client_ip(request))
+        try:
+            with service.scenario_start():
+                run = remote.start_scenario_run(*args) if remote else local_runs.start(*args)
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        audit(request, "scenario.start", run["id"], {"profile_id": str(profile_id), "mode": run["mode"]})
+        return run
+
+    @app.post("/api/v2/scenario-runs/{run_id}/cancel")
+    def cancel_scenario_run(run_id: UUID, request: Request) -> dict:
+        """Cancela la prueba o reintenta una recuperación pendiente."""
+        require_role(request, UserRole.OPERATOR)
+        try:
+            run = remote.cancel_scenario_run(run_id) if remote else local_runs.cancel(run_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        audit(request, "scenario.cancel", str(run_id), {"status": run["status"]})
+        return run
 
     # Enumera las capturas de tráfico disponibles.
     @app.get("/api/v2/operations/captures")

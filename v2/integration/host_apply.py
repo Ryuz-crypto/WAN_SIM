@@ -5,10 +5,15 @@ import json
 import os
 import platform
 import subprocess
+import sys
+import time
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import UUID, uuid4
 
+from wansim_v2.agent_client import RemoteNetworkAgent
+from wansim_v2.scenarios import ScenarioProfile, ScenarioConflict
 from wansim_v2.models import TopologyConfig
 from wansim_v2.network import CommandRunner, NetworkAgent
 from wansim_v2.repository import ConfigRepository
@@ -92,6 +97,71 @@ def cleanup() -> None:
         command("iptables", "-t", table, "-X", chain, check=False)
 
 
+def exercise_scenario_restart(agent: NetworkAgent, root: Path) -> dict:
+    """Interrumpe un proceso del agente y verifica la recuperación de la cola real."""
+    interface = "wslan2"
+    assert agent.apply_netem(interface, 40, 5, 1)["ok"]
+    previous = agent.netem_status(interface)
+    socket = root / "scenario-agent.sock"
+    token = "integration-scenario-agent-token-32"
+    env = {**os.environ, "WANSIM_V2_AGENT_TOKEN": token, "STATE_DIRECTORY": str(root / "agent-state")}
+    client = RemoteNetworkAgent(str(socket), token)
+
+    def launch():
+        """Espera a que el agente termine su recuperación y acepte peticiones."""
+        process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "wansim_v2.agent_server:app", "--uds", str(socket)],
+            env=env,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if process.poll() is not None:
+                    raise RuntimeError(f"El agente de prueba terminó con código {process.returncode}.")
+                try:
+                    if client.execution_mode == "host":
+                        return process
+                except RuntimeError:
+                    time.sleep(0.1)
+            raise RuntimeError("El agente de prueba no abrió el socket.")
+        except BaseException:
+            process.kill()
+            process.wait(timeout=10)
+            raise
+
+    process = launch()
+    try:
+        profile = ScenarioProfile(name="Interrupción", interface=interface, phases=[
+            {"name": "Degradación", "duration_seconds": 120, "delay_ms": 200, "loss_percent": 5},
+        ])
+        run = client.start_scenario_run(uuid4(), profile, "ci", None)
+        assert run["status"] == "RUNNING", run
+        assert "7a51:" in output("tc", "qdisc", "show", "dev", interface)
+        try:
+            client.apply_netem(interface, 10, 0, 0)
+        except ScenarioConflict:
+            pass
+        else:
+            raise AssertionError("La ejecución no reservó la cola de la interfaz.")
+        process.kill()
+        process.wait(timeout=10)
+        socket.unlink(missing_ok=True)
+        process = launch()
+        restored = client.get_scenario_run(UUID(run["id"]))
+        assert restored["status"] == "INTERRUPTED", restored
+        current = agent.netem_status(interface)
+        for key in ("delay_ms", "jitter_ms", "loss_percent"):
+            assert current[key] == previous[key], (previous, current)
+        assert "7a51:" not in output("tc", "qdisc", "show", "dev", interface)
+        return {"interrupted": True, "baseline_restored": True, "concurrent_netem_blocked": True}
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+        client.client.close()
+        assert agent.apply_netem(interface, 0, 0, 0)["ok"]
+
+
 # Ejecuta las verificaciones de aplicación y recuperación en el host de prueba.
 def main() -> None:
     if os.geteuid() != 0:
@@ -171,6 +241,7 @@ def main() -> None:
             reset_netem = agent.apply_netem("wslan2", 0, 0, 0)
             assert reset_netem["ok"], reset_netem
             report["checks"]["netem"] = {"applied": True, "reset": True}
+            report["checks"]["scenario_restart"] = exercise_scenario_restart(agent, Path(state))
 
             bridge_config = TopologyConfig.model_validate({
                 "topology": "bridge", "dhcpEnabled": False,

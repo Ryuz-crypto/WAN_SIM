@@ -78,6 +78,9 @@ class ConfigRepository:
                   id TEXT PRIMARY KEY, actor TEXT NOT NULL, role TEXT NOT NULL, action TEXT NOT NULL,
                   target TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS scenario_profiles (
+                  id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS settings (
                   key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
                 );
@@ -520,3 +523,31 @@ class ConfigRepository:
             allowed_chat_ids=json.loads(row["allowed_chat_ids"]), permission=row["permission"], enabled=bool(row["enabled"]), webhook_url=row["webhook_url"],
             created_at=row["created_at"], updated_at=row["updated_at"],
         )
+
+
+    def list_scenario_profiles(self) -> list[dict]:
+        """Enumera los perfiles guardados en orden de edición."""
+        with self.connection() as connection:
+            rows = connection.execute("SELECT id, payload FROM scenario_profiles ORDER BY updated_at DESC").fetchall()
+        return [{"id": row["id"], **json.loads(row["payload"])} for row in rows]
+
+    def get_scenario_profile(self, profile_id: str) -> dict | None:
+        """Devuelve el perfil actual para copiarlo al iniciar una ejecución."""
+        with self.connection() as connection:
+            row = connection.execute("SELECT payload FROM scenario_profiles WHERE id=?", (profile_id,)).fetchone()
+        return json.loads(row["payload"]) if row else None
+
+    def save_scenario_profile(self, payload: dict, profile_id: str | None = None) -> dict:
+        """Crea un perfil o reemplaza sus parámetros sin alterar ejecuciones previas."""
+        encoded = json.dumps(payload)
+        with self.connection() as connection:
+            if profile_id is None:
+                profile_id = str(uuid4())
+                connection.execute("INSERT INTO scenario_profiles VALUES (?, ?, ?)", (profile_id, encoded, now()))
+            else:
+                updated = connection.execute(
+                    "UPDATE scenario_profiles SET payload=?, updated_at=? WHERE id=?", (encoded, now(), profile_id),
+                )
+                if updated.rowcount != 1:
+                    raise LookupError("Perfil no encontrado.")
+        return {"id": profile_id, **payload}

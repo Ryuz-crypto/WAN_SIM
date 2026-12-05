@@ -9,6 +9,9 @@ from typing import Iterable
 import httpx
 
 from .agent_auth import signature
+from uuid import UUID
+
+from .scenarios import ScenarioConflict, ScenarioProfile
 from .models import CommandAction, TopologyConfig
 from .network import ApplyError, ApplyOutcome, CommandRunner, NetworkAgent
 
@@ -66,8 +69,45 @@ class RemoteNetworkAgent:
                 detail = response.json().get("detail", response.text)
             except ValueError:
                 detail = response.text
+            if response.status_code == 423:
+                raise ScenarioConflict(f"Agente HTTP 423: {detail}")
             raise RuntimeError(f"Agente HTTP {response.status_code}: {detail}")
         return response.json()
+
+    def _scenario_request(self, method: str, path: str, payload: dict | None = None):
+        """Traduce los errores del agente para los endpoints de escenarios."""
+        try:
+            return self._request(method, path, payload)
+        except RuntimeError as error:
+            if str(error).startswith("Agente HTTP 404:"):
+                raise LookupError("Ejecución no encontrada.") from error
+            if str(error).startswith("Agente HTTP 423:"):
+                raise ScenarioConflict(str(error).split(": ", 1)[1]) from error
+            raise
+
+    def ensure_scenario_idle(self) -> None:
+        """Comprueba la reserva antes de comenzar una transacción de topología."""
+        if self._scenario_request("GET", "/v1/scenario-runs/active")["active"]:
+            raise ScenarioConflict("Hay un escenario con la red reservada.")
+
+    def list_scenario_runs(self) -> list[dict]:
+        """Consulta el historial de ejecuciones en el agente."""
+        return self._scenario_request("GET", "/v1/scenario-runs")
+
+    def get_scenario_run(self, run_id: UUID) -> dict:
+        """Busca una ejecución en el agente por su identificador."""
+        return self._scenario_request("GET", f"/v1/scenario-runs/{run_id}")
+
+    def start_scenario_run(self, profile_id: UUID, profile: ScenarioProfile, actor: str, client_ip: str | None) -> dict:
+        """Envía al agente el perfil validado y el contexto de administración."""
+        return self._scenario_request("POST", f"/v1/scenario-runs/{profile_id}", {
+            "profile": profile.model_dump(), "actor": actor, "client_ip": client_ip,
+        })
+
+    def cancel_scenario_run(self, run_id: UUID) -> dict:
+        """Pide al agente restaurar la cola que reservó la ejecución."""
+        return self._scenario_request("POST", f"/v1/scenario-runs/{run_id}/cancel")
+
 
     # Solicita un archivo al agente y devuelve su nombre y contenido binario.
     def _request_bytes(self, path: str) -> tuple[str, bytes]:

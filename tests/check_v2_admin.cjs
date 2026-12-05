@@ -13,6 +13,8 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     let githubTokenConfigured = false;
+    let profile;
+    let scenarioRun;
     await page.addInitScript(() => window.sessionStorage.setItem('wansim-api-key', 'browser-test-key'));
     await page.route('http://wansim-admin.test/**', async route => {
       const request = route.request();
@@ -21,6 +23,28 @@ async function main() {
       if (url.pathname === '/api/v2/auth/me') return route.fulfill({ json: { id: 'legacy-api-key', username: 'bootstrap-admin', role: 'admin', auth: 'api_key' } });
       if (url.pathname === '/api/v2/operations/overview') return route.fulfill({ json: { execution_mode: 'dry-run', active_configuration: null, deployments: [], leases: [], services: [], interfaces: [{ name: 'ens192', mac: '00:50:56:00:00:02', state: 'UP', ips: [], rx_bytes: 1000, tx_bytes: 2000, rx_mbps: 10.25, tx_mbps: 4.5, total_mbps: 14.75, is_management: false, netem: { active: true, delay_ms: 40, jitter_ms: 5, loss_percent: 1 } }] } });
       if (url.pathname === '/api/v2/operations/captures') return route.fulfill({ json: [] });
+      if (url.pathname === '/api/v2/scenarios') {
+        if (request.method() === 'POST') {
+          const draft = request.postDataJSON();
+          assert.equal(draft.interface, 'ens192');
+          assert.deepEqual(draft.phases.map(phase => phase.duration_seconds), [15, 30, 15]);
+          profile = { id: 'scenario-1', ...draft };
+          return route.fulfill({ status: 201, json: profile });
+        }
+        return route.fulfill({ json: profile ? [profile] : [] });
+      }
+      if (url.pathname === '/api/v2/scenario-runs') return route.fulfill({ json: scenarioRun ? [scenarioRun] : [] });
+      if (url.pathname === '/api/v2/scenario-runs/scenario-1') {
+        scenarioRun = {
+          id: 'run-1', profile_id: profile.id, profile, mode: 'dry-run', status: 'RUNNING',
+          phase_index: 0, phases: [], created_at: new Date().toISOString(),
+        };
+        return route.fulfill({ status: 201, json: scenarioRun });
+      }
+      if (url.pathname === '/api/v2/scenario-runs/run-1/cancel') {
+        scenarioRun = { ...scenarioRun, status: 'CANCELLED' };
+        return route.fulfill({ json: scenarioRun });
+      }
       if (url.pathname === '/api/v2/deployments') return route.fulfill({ json: [] });
       if (url.pathname === '/api/v2/telegram/bots') return route.fulfill({ json: [{ id: 'bot-ubuntu', name: 'Ubuntu NOC', token_hint: '123456…demo', allowed_chat_ids: [1001], permission: 'operate', enabled: true, webhook_url: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
       if (url.pathname === '/api/v2/configurations') return route.fulfill({ json: [{ id: 'config-active', name: 'Laboratorio activo', state: 'ACTIVE', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens160', output: 'ens192' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { id: 'config-draft', name: 'Borrador de sucursal', state: 'DRAFT', hidden: false, config: { topology: 'bridge', dhcpEnabled: false, l3: { segment: '10.254', links: [] }, bridge: { pairs: [{ input: 'ens224', output: 'ens256' }] } }, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }] });
@@ -61,6 +85,13 @@ async function main() {
     await page.getByRole('button', { name: 'Operação', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'pt-BR');
     await page.locator('.language-picker select').selectOption('es');
+    await page.getByRole('button', { name: 'Escenarios', exact: true }).click();
+    await page.getByLabel('Interfaz', { exact: true }).selectOption('ens192');
+    await page.getByRole('button', { name: 'Guardar escenario' }).click();
+    await page.getByRole('button', { name: 'Iniciar', exact: true }).click();
+    await page.getByText(/En ejecución · dry-run/).waitFor();
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.getByText(/Cancelado · dry-run/).waitFor();
     await page.getByRole('button', { name: /Recuperación/ }).click();
     await page.getByText('Snapshots verificados').waitFor();
     await page.getByText('Verificado', { exact: true }).waitFor();
