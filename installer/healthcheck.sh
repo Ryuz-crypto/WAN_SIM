@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Reintenta la petición HTTP hasta obtener respuesta o agotar el plazo.
 wait_for_url() {
   local url="$1" attempts="${2:-30}" insecure="${3:-0}" i
   for ((i=1; i<=attempts; i++)); do
@@ -13,6 +14,7 @@ wait_for_url() {
   return 1
 }
 
+# Comprueba los servicios y puntos de acceso tras la instalación.
 verify_installation() {
   systemctl is-active --quiet wansim-agent.service || die "wansim-agent.service no está activo."
   systemctl is-active --quiet wansim-control-plane.service || die "wansim-control-plane.service no está activo."
@@ -34,9 +36,12 @@ verify_installation() {
   log_ok "Agente, FastAPI, ReactUI y proxy superaron el healthcheck."
 }
 
+# Registra una comprobación satisfactoria del diagnóstico.
 doctor_ok() { printf '[OK] %s\n' "$*"; }
+# Registra una comprobación fallida del diagnóstico.
 doctor_fail() { printf '[FALTA] %s\n' "$*"; }
 
+# Ejecuta las comprobaciones del host que componen el informe de diagnóstico.
 doctor_body() {
   local failed=0 command service socket_mode free_kb mode=http host=127.0.0.1 port="$WANSIM_HTTP_PORT"
   log_info "Diagnóstico WAN_SIM 2 (sólo lectura)"
@@ -124,6 +129,7 @@ PY
   return "$failed"
 }
 
+# Genera el diagnóstico y gestiona su salida a consola o archivo.
 run_doctor() {
   local report="${1:-}" status=0
   if [[ -n "$report" ]]; then
@@ -137,6 +143,7 @@ run_doctor() {
   doctor_body
 }
 
+# Muestra las direcciones de acceso y los datos de la instalación terminada.
 print_install_summary() {
   local scheme=http port="$WANSIM_HTTP_PORT"
   if [[ "$WANSIM_HTTPS_MODE" != "off" ]]; then scheme=https; port="$WANSIM_HTTPS_PORT"; fi

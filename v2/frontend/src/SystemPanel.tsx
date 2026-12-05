@@ -6,6 +6,7 @@ import type { GitHubTokenStatus, ReleaseStatus } from './types'
 type Props = { isAdmin: boolean; onNotice: (message: string) => void }
 type ReleaseGuide = { recommended: boolean; contains: string; tradeoff: string; returnPlan: string; advantages: string }
 
+// Selecciona la guía que corresponde a la versión y al canal de publicación.
 function guideFor(version: string, stable: string): ReleaseGuide {
   const beta = version.includes('-beta.') || version.includes('-rc.') || version.includes('-prestable')
   const major = Number(version.match(/^v(\d+)/)?.[1] ?? 0)
@@ -32,6 +33,7 @@ function guideFor(version: string, stable: string): ReleaseGuide {
   }
 }
 
+// Muestra las versiones disponibles y administra las actualizaciones del host.
 export function SystemPanel({ isAdmin, onNotice }: Props) {
   const [status, setStatus] = useState<ReleaseStatus | null>(null)
   const [selected, setSelected] = useState('')
@@ -46,6 +48,7 @@ export function SystemPanel({ isAdmin, onNotice }: Props) {
     void api.githubTokenStatus().then(result => { if (active) setGitHub(result) }).catch(() => undefined)
     return () => { active = false }
   }, [isAdmin])
+  // Guarda o elimina el token utilizado para consultar GitHub.
   const changeToken = async (remove: boolean) => {
     setBusy(true)
     setToken('')
@@ -59,6 +62,7 @@ export function SystemPanel({ isAdmin, onNotice }: Props) {
       onNotice(error instanceof Error ? error.message : 'No se pudo cambiar el token de GitHub.')
     } finally { setBusy(false) }
   }
+  // Consulta las versiones disponibles en el repositorio de actualizaciones.
   const check = async () => {
     setBusy(true)
     setStatus(null); setSelected(''); setConfirmation('')
@@ -70,6 +74,7 @@ export function SystemPanel({ isAdmin, onNotice }: Props) {
     } catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo consultar GitHub.') }
     finally { setBusy(false) }
   }
+  // Solicita la actualización a la versión seleccionada.
   const update = async () => {
     if (!selected) return
     setBusy(true)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Instala el agente del host y prepara su entorno de Python.
 install_native_agent() {
   local target="$WANSIM_OPT_DIR/agent"
   local stage="$WANSIM_OPT_DIR/.agent-new"

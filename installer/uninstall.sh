@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Desinstala los servicios y gestiona los datos según la opción de purga.
 uninstall_wansim() {
   if systemctl is-active --quiet wansim-backup.timer; then
     trap 'systemctl start wansim-backup.timer || true' EXIT

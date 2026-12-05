@@ -22,12 +22,14 @@ BRIDGE = TopologyConfig.model_validate({
 
 
 class TopologyRecoveryTests(unittest.TestCase):
+    # Prepara las dependencias y el estado inicial de cada caso de prueba.
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.repository = ConfigRepository(self.root / "state.db")
 
+    # Crea una configuración activa con un despliegue en el modo y estado indicados.
     def activation(self, status: str, mode: str):
         config = self.repository.create_configuration("Bridge", BRIDGE)
         deployment = self.repository.create_deployment(config.id, None, [])
@@ -35,6 +37,7 @@ class TopologyRecoveryTests(unittest.TestCase):
         self.repository.activate(config.id)
         return config
 
+    # Compara el criterio de reparación al arrancar con la detección de deriva posterior.
     def test_first_check_after_a_restart_repairs_immediately_then_requires_two_checks(self):
         active = self.activation("APPLIED", "host")
         agent = Mock(spec=NetworkAgent)
@@ -60,6 +63,7 @@ class TopologyRecoveryTests(unittest.TestCase):
         self.assertEqual(self.repository.active_configuration().id, active.id)
         self.assertEqual(len(self.repository.list_deployments()), 1)
 
+    # Comprueba que la reconciliación respete los despliegues simulados o pendientes.
     def test_dry_run_and_unconfirmed_deployments_are_never_replayed(self):
         agent = Mock(spec=NetworkAgent)
         agent.execution_mode = "host"
@@ -70,6 +74,7 @@ class TopologyRecoveryTests(unittest.TestCase):
         self.assertEqual(service.reconcile_active()["status"], "skipped")
         agent.reconcile.assert_not_called()
 
+    # Verifica que la recuperación conserve los puertos asignados a otros puentes.
     def test_recovery_refuses_to_take_a_port_from_another_bridge(self):
         runner = CommandRunner()
         runner.mode = "host"
@@ -87,6 +92,7 @@ class TopologyRecoveryTests(unittest.TestCase):
             self.assertEqual(agent.reconcile(BRIDGE, [], True)["status"], "blocked")
             apply.assert_not_called()
 
+    # Simula la aparición tardía del agente y verifica la respuesta de salud.
     def test_api_waits_for_the_agent_socket_after_boot(self):
         with patch.dict(os.environ, {
             "WANSIM_V2_AGENT_SOCKET": str(self.root / "agent.sock"),

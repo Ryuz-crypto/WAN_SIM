@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Comprueba que el host disponga de las herramientas de red necesarias.
 validate_network_tooling() {
   local required=(ip tc iptables iptables-save iptables-restore sysctl)
   local item
@@ -14,6 +15,7 @@ validate_network_tooling() {
   log_ok "Herramientas L2/L3, netem, firewall y DHCP validadas."
 }
 
+# Abre los puertos seleccionados cuando se habilita la configuración del cortafuegos.
 configure_selected_firewall_ports() {
   [[ "$WANSIM_CONFIGURE_FIREWALL" == "1" ]] || return 0
   local ports=("$WANSIM_HTTP_PORT/tcp")

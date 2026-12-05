@@ -3,6 +3,7 @@
 # Copia consistente de SQLite sin detener el plano de control (API de respaldo en línea de sqlite3).
 # Detener el servicio para cada respaldo tiraba el panel justo después de cada arranque (el timer es
 # Persistent) y lo dejaba apagado si el respaldo moría por timeout.
+# Copia SQLite mediante su API de respaldo para incluir las transacciones confirmadas.
 snapshot_state_database() {
   local source="$1" target="$2"
   python3 - "$source" "$target" <<'PY'
@@ -20,6 +21,7 @@ PY
   chmod --reference="$source" "$target" 2>/dev/null || chmod 0660 "$target"
 }
 
+# Empaqueta el estado instalado y guarda su suma SHA-256 junto al archivo.
 create_backup() {
   local destination="${1:-}" timestamp version list archive checksum checksum_tmp stage db="$WANSIM_DATA_DIR/state.db"
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -31,6 +33,7 @@ create_backup() {
   list="$(mktemp)"
   stage="$(mktemp -d)"
   local -a tar_extra=()
+  # Retira los archivos temporales utilizados para construir el respaldo.
   backup_cleanup() { rm -rf "$stage" "$list" "${archive}.tmp" "$checksum_tmp"; }
   for path in etc/wansim var/lib/wansim; do [[ -e "/$path" ]] && printf '%s\n' "$path" >> "$list"; done
   if [[ ! -s "$list" ]]; then
@@ -64,6 +67,7 @@ create_backup() {
   printf '%s\n' "$archive"
 }
 
+# Comprueba la integridad y las rutas del archivo antes de extraerlo.
 validate_backup_archive() {
   local archive="$1" entry
   [[ -r "$archive" ]] || die "No se puede leer el respaldo: $archive"
@@ -76,6 +80,7 @@ validate_backup_archive() {
   done < <(tar -tzf "$archive")
 }
 
+# Inicia la recuperación del host a partir del respaldo seleccionado.
 restore_backup() {
   local archive="$1" safety control_active=0 agent_active=0
   validate_backup_archive "$archive"

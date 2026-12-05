@@ -24,6 +24,7 @@ source "$INSTALLER_ROOT/installer/support.sh"
 source "$INSTALLER_ROOT/installer/update.sh"
 source "$INSTALLER_ROOT/installer/uninstall.sh"
 
+# Imprime los modos de operación y las opciones de la línea de comandos.
 usage() {
   cat <<'EOF'
 WAN_SIM 2 - instalador integral
@@ -59,6 +60,7 @@ Opciones:
 EOF
 }
 
+# Convierte las opciones de la línea de comandos en parámetros del instalador.
 parse_arguments() {
   if [[ $# -gt 0 && "$1" != -* ]]; then
     WANSIM_INSTALL_MODE="$1"
@@ -89,6 +91,7 @@ parse_arguments() {
   done
 }
 
+# Comprueba que los valores y combinaciones de opciones sean admisibles.
 validate_arguments() {
   case "$WANSIM_INSTALL_MODE" in install|update|repair|doctor|uninstall) ;; *) die "Modo no válido: $WANSIM_INSTALL_MODE" ;; esac
   if [[ "$WANSIM_INSTALL_MODE" == "install" && -e "$WANSIM_ETC_DIR/wansim.env" ]]; then
@@ -127,6 +130,7 @@ validate_arguments() {
   fi
 }
 
+# Ejecuta las fases de instalación o actualización bajo la transacción del instalador.
 install_or_refresh() {
   require_root
   detect_platform
@@ -157,6 +161,7 @@ install_or_refresh() {
   print_install_summary
 }
 
+# Selecciona el flujo del instalador según el modo solicitado.
 main() {
   if [[ "${1:-}" == "update" || "${1:-}" == "repair" ]] && [[ -r "$WANSIM_ETC_DIR/wansim.env" ]]; then
     set -a

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Network primitives used by the compatible V1 entrypoint.
 
+# Consulta la dirección IPv4 asignada a la interfaz.
 iface_private_ip() {
     local iface="$1"
     ip -o -4 addr show "$iface" 2>/dev/null | awk '{print $4}' | cut -d'/' -f1 | head -n 1
 }
 
+# Normaliza una dirección IPv4 con su longitud de prefijo.
 normalize_ipv4_cidr() {
     local ip_addr="$1"
     local mask="$2"
@@ -17,6 +19,7 @@ print(ipaddress.ip_interface(f"{ip_addr}/{mask}").with_prefixlen)
 PYCIDR
 }
 
+# Comprueba que la entrada represente una dirección IPv4 válida.
 valid_ipv4() {
     python3 - "$1" <<'PYIP' >/dev/null 2>&1
 import ipaddress, sys
@@ -24,6 +27,7 @@ ipaddress.ip_address(sys.argv[1].strip())
 PYIP
 }
 
+# Detecta solapamientos entre la red WAN y las subredes LAN previstas.
 wan_cidr_overlaps_lan_range() {
     local wan_cidr="$1"
     local segment_prefix="$2"
@@ -41,6 +45,7 @@ for octet in range(base, base+count):
 PYOVERLAP
 }
 
+# Configura la dirección WAN con DHCP o con los parámetros estáticos elegidos.
 configure_wan_addressing() {
     local iface="$1"
     local mode="$2"
@@ -69,6 +74,7 @@ configure_wan_addressing() {
     fi
 }
 
+# Retira los enlaces VLAN gestionados durante la limpieza.
 cleanup_vlan_links() {
     if [ -z "${LAN_IF:-}" ]; then
         return 0
@@ -86,6 +92,7 @@ cleanup_vlan_links() {
         esac
     done <<< "$vlan_links"
 }
+# Inicia la limpieza tras un fallo y conserva el código de salida original.
 cleanup_failed_run() {
     local line="${1:-unknown}"
     local cmd="${2:-unknown}"
@@ -108,6 +115,7 @@ cleanup_failed_run() {
     echo "${COLOR_ERROR}La ejecucion fallo y se limpiaron los recursos generados. Revisa $LOGFILE.${COLOR_RESET}"
 }
 # Rutina robusta para deshacer bridges L2 generados por WAN Simulator
+# Desvincula las interfaces y retira los puentes gestionados.
 cleanup_bridges() {
     log_message "INFO" "Restaurando bridges L2 generados por WAN Simulator..."
     local bridge_list=""
@@ -138,6 +146,7 @@ cleanup_bridges() {
     done <<< "$bridge_list"
 }
 # Función de limpieza
+# Libera los recursos de red creados para la topología.
 cleanup() {
     cleanup_bridges
     log_message "INFO" "Iniciando limpieza de archivos generados..."
@@ -163,6 +172,7 @@ cleanup() {
     echo "${COLOR_OK}✔ Todos los archivos generados han sido eliminados${COLOR_RESET}"
 }
 # Función para liberar puertos
+# Libera los puertos que necesita el servicio antes de iniciarlo.
 free_port() {
     local puertos=(5000 5001 5002)
     for puerto in "${puertos[@]}"; do
@@ -200,6 +210,7 @@ free_port() {
     exit 1
 }
 # Función genérica y robusta para restaurar una interfaz
+# Restablece la interfaz para que pueda utilizarse en la nueva topología.
 reset_interface() {
     local iface="$1"
     local max_attempts=3
@@ -352,6 +363,7 @@ reset_interface() {
     exit 1
 }
 # Función para liberar puertos
+# Busca y libera el proceso que ocupa el puerto indicado.
 free_port_single() {
     local port="$1"
     log_message "INFO" "Verificando puerto $port..."
@@ -379,6 +391,7 @@ free_port_single() {
 }
 
 # Liberar el puerto 5000 al arrancar (igual que en V4)
+# Libera el puerto configurado antes de iniciar el panel web.
 free_dashboard_port_at_start() {
 # Intentar detener cualquier proceso en el puerto 5000
 echo "Intentando liberar el puerto 5000..."

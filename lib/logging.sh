@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # This wrapper lets new modules share the installer log without owning it.
 
+# Registra el mensaje utilizando el destino de log activo.
 wansim_log() {
     local level="$1"
     shift
@@ -12,8 +13,10 @@ wansim_log() {
 }
 
 # log_message en dos fases: primero a $DEBUG_LOG, luego a $LOGFILE.
+# Selecciona un registro temporal para las primeras fases del arranque.
 wansim_log_setup_tmp() {
 # Asegurar permisos del archivo de log principal
+# Registra el mensaje utilizando el destino de log activo.
 log_message() {
     local tipo_msg="$1"
     local contenido_msg="$2"
@@ -31,6 +34,7 @@ log_message() {
 }
 }
 
+# Prepara el archivo de registro que usará la ejecución.
 init_logfile() {
 if [ -f "$LOGFILE" ]; then
     if ! sudo rm -f "$LOGFILE"; then
@@ -49,8 +53,10 @@ chown "$CURRENT_USER:$CURRENT_USER" "$LOGFILE"
 
 }
 
+# Prepara el archivo de registro que usará la ejecución.
 wansim_log_setup_file() {
 # Redefinir log_message para usar LOGFILE ahora que existe
+# Registra el mensaje utilizando el destino de log activo.
 log_message() {
     local tipo_msg="$1"
     local contenido_msg="$2"

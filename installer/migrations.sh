@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Aplica las migraciones pendientes al estado persistente de la instalación.
 run_state_migrations() {
   local database="$WANSIM_DATA_DIR/state.db" target_version
   target_version="$(tr -d '\r\n' < "$INSTALLER_ROOT/VERSION")"
@@ -8,6 +9,7 @@ run_state_migrations() {
   log_ok "Integridad y migraciones de SQLite validadas."
 }
 
+# Escribe la versión instalada para futuras migraciones y actualizaciones.
 record_installed_version() {
   local target_version tmp
   target_version="$(tr -d '\r\n' < "$INSTALLER_ROOT/VERSION")"

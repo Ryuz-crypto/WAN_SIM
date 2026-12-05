@@ -5,6 +5,7 @@ import type { Overview } from './types'
 
 type Props = { overview: Overview | null; canOperate: boolean; isAdmin: boolean; onNotice: (message: string) => void; onRefresh: () => Promise<void> }
 
+// Formatea una cantidad de bytes en una unidad legible.
 function bytes(value: number) {
   if (!value) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -12,6 +13,7 @@ function bytes(value: number) {
   return `${(value / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`
 }
 
+// Presenta las interfaces y los controles operativos de red.
 export function OperationsPanel({ overview, canOperate, isAdmin, onNotice, onRefresh }: Props) {
   const interfaces = overview?.interfaces ?? []
   const [netem, setNetem] = useState({ interface: interfaces[0]?.name ?? '', delayMs: 0, jitterMs: 0, lossPercent: 0 })
@@ -19,15 +21,18 @@ export function OperationsPanel({ overview, canOperate, isAdmin, onNotice, onRef
   useEffect(() => {
     if (!netem.interface && interfaces[0]) selectInterface(interfaces[0].name)
   }, [interfaces, netem.interface])
+  // Carga en el formulario los parámetros de la interfaz seleccionada.
   const selectInterface = (name: string) => {
     const item = interfaces.find(value => value.name === name)
     setNetem({ interface: name, delayMs: item?.netem?.delay_ms ?? 0, jitterMs: item?.netem?.jitter_ms ?? 0, lossPercent: item?.netem?.loss_percent ?? 0 })
   }
+  // Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
   const applyNetem = async (reset = false) => {
     const payload = reset ? { ...netem, delayMs: 0, jitterMs: 0, lossPercent: 0 } : netem
     try { await api.netem(payload); setNetem(payload); onNotice(reset ? 'Perfil Netem restablecido.' : 'Perfil Netem aplicado.'); await onRefresh() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo actualizar Netem.') }
   }
+  // Aplica la operación solicitada a la interfaz indicada.
   const interfaceAction = async (name: string, action: 'up' | 'down' | 'restart') => {
     if (!window.confirm(`${action === 'up' ? 'Activar' : action === 'down' ? 'Desactivar' : 'Reiniciar'} la interfaz ${name}?`)) return
     try { await api.interfaceAction(name, action); onNotice(`Interfaz ${name}: acción ${action} aplicada.`); await onRefresh() }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Quita el formato exterior de un valor escalar del archivo de respuestas.
 strip_yaml_value() {
   local value="$1"
   value="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -9,6 +10,7 @@ strip_yaml_value() {
   printf '%s' "$value"
 }
 
+# Lee el secreto indicado por una ruta del archivo de respuestas.
 read_secret_file() {
   local path="$1" label="$2"
   [[ -r "$path" ]] || die "$label no es legible: $path"
@@ -18,6 +20,7 @@ read_secret_file() {
   printf '%s' "$value"
 }
 
+# Traduce las respuestas de instalación a variables de configuración.
 load_answer_file() {
   local file="$1" raw key value line=0
   [[ -r "$file" ]] || die "No se puede leer el archivo de respuestas: $file"
@@ -48,6 +51,7 @@ load_answer_file() {
   log_ok "Archivo de respuestas cargado: $file"
 }
 
+# Localiza y carga las respuestas antes de aplicar las opciones de la línea de comandos.
 preload_answer_file() {
   local previous="" argument
   for argument in "$@"; do

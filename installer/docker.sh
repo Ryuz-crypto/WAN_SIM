@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 
+# Comprueba la disponibilidad del motor Docker y de Compose.
 docker_compose_ready() {
   command_exists docker && docker compose version >/dev/null 2>&1
 }
 
+# Selecciona el procedimiento de instalación de Docker para la distribución.
 install_docker_engine() {
   if docker_compose_ready; then
     log_ok "Docker Engine y Compose ya están disponibles."
@@ -17,6 +19,7 @@ install_docker_engine() {
   log_ok "Docker Engine y Compose listos."
 }
 
+# Instala Docker y Compose en la familia Debian.
 install_docker_debian() {
   local repo_id="$WANSIM_DISTRO_ID"
   install -d -m 0755 /etc/apt/keyrings
@@ -31,6 +34,7 @@ install_docker_debian() {
   apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 }
 
+# Instala Docker y Compose en la familia Red Hat.
 install_docker_rhel() {
   local repo_url
   if [[ "$WANSIM_DISTRO_ID" == "fedora" ]]; then

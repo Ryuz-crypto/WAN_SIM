@@ -40,6 +40,7 @@ class L3Link(BaseModel):
     wan_cidr: str | None = Field(default=None, alias="wanCidr")
     wan_gateway: str | None = Field(default=None, alias="wanGateway")
 
+    # Comprueba la coherencia del direccionamiento y los parámetros del enlace L3.
     @model_validator(mode="after")
     def validate_link(self) -> "L3Link":
         if self.wan == self.lan:
@@ -64,6 +65,7 @@ class L3Config(BaseModel):
     segment: Literal["10.254", "172.16", "192.168"] = "10.254"
     links: list[L3Link] = Field(min_length=1, max_length=2)
 
+    # Comprueba los rangos configurados para los enlaces de la topología.
     @model_validator(mode="after")
     def validate_ranges(self) -> "L3Config":
         used_interfaces: set[str] = set()
@@ -93,6 +95,7 @@ class BridgePair(BaseModel):
     input: str = Field(min_length=1, max_length=15, pattern=r"^[a-zA-Z0-9_.-]+$")
     output: str = Field(min_length=1, max_length=15, pattern=r"^[a-zA-Z0-9_.-]+$")
 
+    # Exige dos interfaces distintas para formar un puente.
     @model_validator(mode="after")
     def different_interfaces(self) -> "BridgePair":
         if self.input == self.output:
@@ -103,6 +106,7 @@ class BridgePair(BaseModel):
 class BridgeConfig(BaseModel):
     pairs: list[BridgePair] = Field(min_length=1, max_length=3)
 
+    # Impide reutilizar interfaces entre pares de puentes.
     @model_validator(mode="after")
     def unique_interfaces(self) -> "BridgeConfig":
         interfaces = [interface for pair in self.pairs for interface in (pair.input, pair.output)]
@@ -119,6 +123,7 @@ class TopologyConfig(BaseModel):
     bridge: BridgeConfig | None = None
     dhcp_enabled: bool = Field(default=True, alias="dhcpEnabled")
 
+    # Descarta la sección del formulario que pertenece a la otra topología.
     @model_validator(mode="before")
     @classmethod
     def discard_inactive_section(cls, data: object) -> object:
@@ -132,6 +137,7 @@ class TopologyConfig(BaseModel):
             payload.pop("l3", None)
         return payload
 
+    # Comprueba que exista la sección correspondiente a la topología elegida.
     @model_validator(mode="after")
     def selected_topology(self) -> "TopologyConfig":
         if self.topology == Topology.NAT and self.l3 is None:
@@ -300,6 +306,7 @@ class AppearanceSettings(BaseModel):
     login_message: str = Field(default="Administra y observa tu laboratorio WAN de forma segura.", max_length=240)
     brand_image: str = Field(default="", max_length=750_000)
 
+    # Comprueba que la imagen de marca cumpla los formatos y límites admitidos.
     @model_validator(mode="after")
     def validate_brand_image(self) -> "AppearanceSettings":
         if not self.brand_image:
@@ -328,6 +335,7 @@ class PacketCaptureRequest(BaseModel):
     duration_seconds: int = Field(default=60, ge=5, le=3600, alias="durationSeconds")
     max_size_mb: int = Field(default=64, ge=1, le=128, alias="maxSizeMb")
 
+    # Comprueba que el filtro de captura incluya los datos requeridos por su modo.
     @model_validator(mode="after")
     def validate_filter(self) -> "PacketCaptureRequest":
         if self.filter_mode == "host":

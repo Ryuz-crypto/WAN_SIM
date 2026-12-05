@@ -22,6 +22,7 @@ LOGGER = logging.getLogger(__name__)
 class TelegramGateway:
     """Small Bot API client kept behind an interface for deterministic tests."""
 
+    # Envía un mensaje al chat indicado mediante la API del bot.
     def send_message(self, token: str, chat_id: int, text: str, keyboard: list[list[dict[str, str]]] | None = None) -> dict:
         payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
         if keyboard:
@@ -38,6 +39,7 @@ class TelegramGateway:
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
             return {"ok": False, "error": str(error)}
 
+    # Registra en Telegram la URL que recibirá las actualizaciones.
     def set_webhook(self, token: str, url: str, secret: str) -> dict:
         request = urllib.request.Request(
             f"https://api.telegram.org/bot{token}/setWebhook",
@@ -51,6 +53,7 @@ class TelegramGateway:
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
             return {"ok": False, "error": str(error)}
 
+    # Retira el webhook registrado en Telegram.
     def delete_webhook(self, token: str) -> dict:
         request = urllib.request.Request(
             f"https://api.telegram.org/bot{token}/deleteWebhook",
@@ -64,9 +67,11 @@ class TelegramGateway:
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
             return {"ok": False, "error": str(error)}
 
+    # Consulta la identidad que Telegram asocia al token del bot.
     def get_me(self, token: str) -> dict:
         return self._get(token, "getMe")
 
+    # Recupera las actualizaciones pendientes del bot mediante sondeo.
     def get_updates(self, token: str, offset: int | None = None, timeout: int = 0) -> dict:
         parameters: dict[str, str | int] = {
             "limit": 100,
@@ -77,6 +82,7 @@ class TelegramGateway:
             parameters["offset"] = offset
         return self._get(token, f"getUpdates?{urllib.parse.urlencode(parameters)}", timeout=max(12, timeout + 5))
 
+    # Acusa recibo de la pulsación de un botón ante Telegram.
     def answer_callback(self, token: str, callback_id: str) -> dict:
         request = urllib.request.Request(
             f"https://api.telegram.org/bot{token}/answerCallbackQuery",
@@ -89,6 +95,7 @@ class TelegramGateway:
         except (OSError, urllib.error.URLError, urllib.error.HTTPError, json.JSONDecodeError) as error:
             return {"ok": False, "error": str(error)}
 
+    # Consulta un método de Telegram y traduce la respuesta o el error al formato del servicio.
     @staticmethod
     def _get(token: str, method: str, timeout: int = 12) -> dict:
         try:
@@ -121,11 +128,13 @@ class TelegramService:
         self._polling_thread = threading.Thread(target=self._polling_supervisor, name="wansim-telegram-poller", daemon=True)
         self._polling_thread.start()
 
+    # Señala el cierre del proceso de sondeo del bot.
     def stop_polling(self) -> None:
         self._polling_stop.set()
         if self._polling_thread and self._polling_thread.is_alive():
             self._polling_thread.join(timeout=8)
 
+    # Devuelve el estado del sondeo para supervisarlo desde el panel.
     def polling_status(self) -> dict:
         thread = self._polling_thread
         return {
@@ -145,6 +154,7 @@ class TelegramService:
                 LOGGER.exception("Telegram polling loop crashed; reiniciando")
                 self._polling_stop.wait(5)
 
+    # Repite la recepción de actualizaciones mientras el sondeo siga activo.
     def _polling_loop(self) -> None:
         while not self._polling_stop.is_set():
             try:
@@ -156,6 +166,7 @@ class TelegramService:
             if not processed:
                 self._polling_stop.wait(1)
 
+    # Recibe un lote de actualizaciones y avanza la posición de lectura.
     def poll_once(self, timeout: int = 0) -> int:
         processed = 0
         for record in self.repository.list_telegram_bots():
@@ -187,6 +198,7 @@ class TelegramService:
                 processed += 1
         return processed
 
+    # Consulta la identidad del bot y los chats detectables mediante Telegram.
     def discover(self, token: str) -> dict:
         identity = self.gateway.get_me(token)
         if not identity.get("ok"):
@@ -213,6 +225,7 @@ class TelegramService:
             "chats": list(chats.values()),
         }
 
+    # Registra el bot con sus credenciales, permisos y chats autorizados.
     def create(self, name: str, token: str, allowed_chat_ids: list[int], permission: TelegramPermission, webhook_secret: str | None) -> dict:
         discovery = self.discover(token) if not allowed_chat_ids or not name.strip() else {"name": name, "chat_ids": allowed_chat_ids}
         chats = allowed_chat_ids or discovery["chat_ids"]
@@ -222,6 +235,7 @@ class TelegramService:
         record = self.repository.create_telegram_bot(name.strip() or discovery["name"], token, secret, chats, permission.value)
         return {"bot": record, "webhook_secret": secret}
 
+    # Solicita un envío de prueba al chat autorizado del bot.
     def test_delivery(self, bot_id: str, chat_id: int) -> dict:
         bot = self.repository.get_telegram_bot_secret(bot_id)
         if not bot:
@@ -235,6 +249,7 @@ class TelegramService:
             raise RuntimeError(result.get("error", "Telegram rechazó el mensaje de prueba."))
         return result
 
+    # Sincroniza la configuración del webhook del bot con Telegram.
     def synchronize(self, bot_id: str, public_base_url: str) -> dict:
         with self._transport_lock:
             bot = self.repository.get_telegram_bot_secret(bot_id)
@@ -251,6 +266,7 @@ class TelegramService:
             self._polling_prepared.discard(bot_id)
         return {"ok": True, "webhook_url": webhook_url}
 
+    # Prepara el bot para recibir actualizaciones por sondeo.
     def enable_polling(self, bot_id: str) -> dict:
         with self._transport_lock:
             bot = self.repository.get_telegram_bot_secret(bot_id)
@@ -264,6 +280,7 @@ class TelegramService:
             self._offsets.pop(bot_id, None)
         return {"ok": True, "transport": "polling"}
 
+    # Valida el origen, interpreta el mensaje o botón y prepara la respuesta del bot.
     def process_update(self, bot_id: str, provided_secret: str | None, update: dict) -> dict:
         bot = self.repository.get_telegram_bot_secret(bot_id)
         if not bot or not bot["enabled"]:
@@ -300,6 +317,7 @@ class TelegramService:
             raise RuntimeError(delivery.get("error", "Telegram rechazó la respuesta."))
         return {"ok": True, "action": result["action"], "delivery": delivery}
 
+    # Asocia el comando o botón recibido con la operación permitida para ese bot.
     def _dispatch(self, permission: str, data: str) -> dict:
         if data in ("/start", "/menu", "menu", "menu|main"):
             return {"action": "menu", "text": "RYUZ WAN SIM · Centro de operación\nSelecciona una vista o acción.", "keyboard": self._main_menu(permission)}
@@ -365,6 +383,7 @@ class TelegramService:
             return {"action": "restart", "text": f"Reinicio solicitado para {service}."}
         raise ValueError("Acción Telegram no admitida.")
 
+    # Construye los botones del menú según los permisos del bot.
     @staticmethod
     def _main_menu(permission: str) -> list[list[dict[str, str]]]:
         rows = [
@@ -375,14 +394,17 @@ class TelegramService:
         rows.append([{"text": "Idioma / Language", "callback_data": "menu|language"}, {"text": "Actualizar menú", "callback_data": "menu|main"}])
         return rows
 
+    # Forma la clave persistente de idioma para la pareja de bot y chat.
     @staticmethod
     def _locale_key(bot_id: str, chat_id: int) -> str:
         return f"telegram.locale.{bot_id}.{chat_id}"
 
+    # Recupera el idioma del chat y usa español si falta una preferencia reconocida.
     def _chat_locale(self, bot_id: str, chat_id: int) -> str:
         value = self.repository.get_setting(self._locale_key(bot_id, chat_id))
         return value if value in {"es", "en", "pt"} else "es"
 
+    # Traduce el texto y los botones de la respuesta al idioma del chat.
     @staticmethod
     def _localize_result(result: dict, locale: str) -> dict:
         if locale == "es":
@@ -413,6 +435,7 @@ class TelegramService:
                 "Perfil aplicado en": "Perfil aplicado em", "pérdida": "perda", "Volver": "Voltar",
             },
         }[locale]
+        # Sustituye los textos conocidos usando el diccionario del idioma seleccionado.
         def translated(value: str) -> str:
             for source, target in translations.items():
                 value = value.replace(source, target)
@@ -423,6 +446,7 @@ class TelegramService:
             "keyboard": [[{**button, "text": translated(button["text"])} for button in row] for row in result.get("keyboard", [])],
         }
 
+    # Rechaza operaciones que excedan el nivel de permiso configurado para el bot.
     @staticmethod
     def _require(permission: str, minimum: TelegramPermission) -> None:
         levels = {TelegramPermission.READ.value: 0, TelegramPermission.OPERATE.value: 1, TelegramPermission.ADMIN.value: 2}

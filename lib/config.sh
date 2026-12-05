@@ -2,6 +2,7 @@
 # Configuración persistente de V1: reutilización del archivo existente y
 # escritura atómica (tmp + mv) para que un corte nunca deje el archivo vacío.
 
+# Ofrece cargar la configuración guardada antes de iniciar otra sesión.
 maybe_reuse_existing_config() {
 if [ -f "$CONFIG_FILE" ] && [ -z "$FORCE_INTERACTIVE" ]; then
     echo "${COLOR_CYAN}┌─────────────────── Configuración Previa ───────────────────┐${COLOR_RESET}"
@@ -23,6 +24,7 @@ else
 fi
 }
 
+# Serializa las opciones actuales en el formato de configuración del panel.
 config_file_body() {
     cat <<EOF
 TOPOLOGY_MODE=$TOPOLOGY_MODE
@@ -53,6 +55,7 @@ BRIDGE_PAIRS_CSV=$(printf '%q' "${BRIDGE_PAIRS_CSV:-}")
 EOF
 }
 
+# Guarda en disco la configuración elegida.
 save_config_file() {
     local tmp="$CONFIG_FILE.tmp.$$"
     if ! config_file_body > "$tmp"; then

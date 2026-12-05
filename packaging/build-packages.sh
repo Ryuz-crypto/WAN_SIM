@@ -9,6 +9,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 mkdir -p "$OUT"
 
+# Prepara el árbol de archivos que se incluirá en el paquete.
 stage_payload() {
   local stage="$1"
   mkdir -p "$stage/opt/wansim/distribution" "$stage/usr/local/sbin"
@@ -16,6 +17,7 @@ stage_payload() {
   install -m 0755 "$ROOT/packaging/wansim-install" "$stage/usr/local/sbin/wansim-install"
 }
 
+# Construye el paquete de instalación para Debian.
 build_deb() {
   command -v dpkg-deb >/dev/null || return 0
   local stage="$WORK/deb" deb_version
@@ -38,6 +40,7 @@ EOF
   dpkg-deb --root-owner-group --build "$stage" "$OUT/wansim_${RELEASE_VERSION}_all.deb"
 }
 
+# Construye el paquete de instalación en formato RPM.
 build_rpm() {
   command -v rpmbuild >/dev/null || return 0
   local top="$WORK/rpmbuild" source="wansim-$RELEASE_VERSION"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Descarga la etiqueta oficial, crea un respaldo y ejecuta el instalador de esa versión.
 update_to_release() (
   local release="$1" temp current
   [[ "$release" =~ ^v([2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+(-(prestable|stable|beta\.[0-9]+|rc\.[0-9]+))?$ ]] || die "Versión no permitida. Usa una etiqueta oficial V2 o posterior publicada."
@@ -18,6 +19,7 @@ update_to_release() (
   log_ok "Actualización completada: $current -> $release"
 )
 
+# Recupera una instalación anterior mediante su respaldo.
 rollback_version() {
   local release="${1:-}"
   [[ -n "$release" ]] || release="$(cat "$WANSIM_INSTALLER_STATE_DIR/previous-version" 2>/dev/null || true)"

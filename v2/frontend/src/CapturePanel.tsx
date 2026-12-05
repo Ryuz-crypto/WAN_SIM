@@ -6,19 +6,23 @@ import type { NetworkInterface, PacketCapture } from './types'
 type Props = { interfaces: NetworkInterface[]; canOperate: boolean; isAdmin: boolean; onNotice: (message: string) => void }
 const initial = { interface: '', filterMode: 'raw', host: '', network: '', port: 443, protocol: 'tcp', durationSeconds: 60, maxSizeMb: 64 }
 
+// Muestra las capturas de tráfico y permite gestionar su ciclo de vida.
 export function CapturePanel({ interfaces, canOperate, isAdmin, onNotice }: Props) {
   const [form, setForm] = useState(initial)
   const [captures, setCaptures] = useState<PacketCapture[]>([])
   const [busy, setBusy] = useState(false)
+  // Actualiza la lista de capturas desde el agente.
   const refresh = async () => { try { setCaptures(await api.captures()) } catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudieron consultar las capturas.') } }
   useEffect(() => { if (!form.interface && interfaces[0]) setForm(value => ({ ...value, interface: interfaces[0].name })) }, [interfaces])
   useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 5000); return () => window.clearInterval(timer) }, [])
+  // Envía los filtros y límites del formulario para iniciar una captura.
   const start = async () => {
     setBusy(true)
     try { const result = await api.startCapture(form); onNotice(`Captura ${result.id} iniciada en ${result.interface}.`); await refresh() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo iniciar la captura.') }
     finally { setBusy(false) }
   }
+  // Detiene, elimina o descarga la captura seleccionada.
   const action = async (capture: PacketCapture, mode: 'stop' | 'delete' | 'download') => {
     try {
       if (mode === 'stop') await api.stopCapture(capture.id)
@@ -42,4 +46,5 @@ export function CapturePanel({ interfaces, canOperate, isAdmin, onNotice }: Prop
   </section>
 }
 
+// Formatea una cantidad de bytes en una unidad legible.
 function formatBytes(value: number) { return value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.round(value / 1024)} KB` }

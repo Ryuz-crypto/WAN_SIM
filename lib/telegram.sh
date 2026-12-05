@@ -2,6 +2,7 @@
 # Telegram: obtener Chat ID, asegurar el runtime y helpers JSON.
 
 # Función para obtener el Chat ID de Telegram
+# Obtiene el identificador del chat a partir de actualizaciones de Telegram.
 get_telegram_chat_id() {
     local token="$1"
     log_message "INFO" "Intentando obtener el Chat ID de Telegram automáticamente..."
@@ -22,6 +23,7 @@ get_telegram_chat_id() {
     log_message "ERROR" "No se pudo obtener el Chat ID tras $max_attempts intentos."
     exit 1
 }
+# Prepara las dependencias necesarias para el bot de Telegram.
 ensure_telegram_runtime() {
     if [ "${INTEGRATE_TELEGRAM:-n}" != "s" ]; then
         return 0
@@ -65,6 +67,7 @@ ensure_telegram_runtime() {
     log_message "ERROR" "Telegram no quedo disponible: fallo python-telegram-bot y tambien requests. Detalle: $(cat /tmp/wansim_pip_telegram.log 2>/dev/null)"
     return 1
 }
+# Añade un elemento a la colección serializada en JSON.
 append_json_item() {
     local current="$1"
     local value="$2"

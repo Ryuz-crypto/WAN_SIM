@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Instala las dependencias del sistema necesarias para WAN_SIM.
 install_base_packages() {
   log_info "Instalando dependencias del sistema sin interacción..."
   if [[ "$WANSIM_OS_FAMILY" == "debian" ]]; then

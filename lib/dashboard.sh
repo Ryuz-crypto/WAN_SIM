@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Generación del dashboard Flask (wansim_dashboard.py) a partir de la plantilla Python.
 
+# Genera el programa del panel web con sus rutas, plantillas y controles de red.
 generate_dashboard() {
 # SECCIÓN 6.1C: Generación del Script Python
 # -----------------------------------------
@@ -35,6 +36,7 @@ app=Flask(__name__)
 app.secret_key=os.environ.get('WANSIM_SECRET_KEY','ryuz-wansim-local-secret')
 app.config['PORT']=int(__DASHBOARD_PORT__)
 NETEM_STATE_FILE='__NETEM_STATE_FILE__'
+# Decodifica un literal JSON y devuelve el valor de reserva si no es válido.
 def load_json_literal(raw, fallback):
     try:
         return json.loads(raw)
@@ -59,6 +61,7 @@ DHCP_DEFAULT_FILE=__DHCP_DEFAULT_FILE_LITERAL__
 IPTABLES_SAVE_FILE=__IPTABLES_SAVE_FILE_LITERAL__
 TOPOLOGY_MODE=__TOPOLOGY_MODE_LITERAL__
 CURRENT_USER_NAME=__CURRENT_USER_LITERAL__
+# Comprueba si están disponibles los archivos necesarios para servir el panel por HTTPS.
 def tls_is_ready():
     if not (TLS_CERT_FILE and TLS_KEY_FILE and TLS_ENABLE_FILE):
         return False
@@ -73,22 +76,27 @@ def tls_is_ready():
         logger.error(f'TLS no valido: {e}')
         return False
 HTTPS_ENABLED=HTTPS_ENABLED or tls_is_ready()
+# Valida el nombre de interfaz antes de utilizarlo en un comando.
 def iface_ok(i):
     if not re.match(r'^[A-Za-z0-9_.:@-]+$', i or ''): raise ValueError(f'Interfaz inválida: {i}')
     return i
+# Ejecuta un comando del panel con tiempo límite y recoge su salida.
 def run(cmd):
     try:
         r=subprocess.run(cmd,shell=True,capture_output=True,text=True,timeout=10)
         return r.returncode==0,(r.stdout or r.stderr or '')
     except Exception as e: return False,str(e)
+# Protege un argumento antes de incorporarlo a una orden de shell.
 def q(value):
     return shlex.quote(str(value))
+# Ejecuta una orden con el plazo indicado y recoge el resultado para el panel.
 def run_shell(cmd, timeout=30):
     try:
         r=subprocess.run(cmd,shell=True,capture_output=True,text=True,timeout=timeout)
         return r.returncode==0,(r.stdout or r.stderr or '')
     except Exception as e:
         return False,str(e)
+# Registra el resultado de un paso y trata los fallos según su carácter crítico.
 def action_step(actions, label, cmd, critical=True, timeout=30):
     ok,out=run_shell(cmd,timeout=timeout)
     item={'ok':ok,'label':label,'cmd':cmd,'output':(out or '').strip()[-700:]}
@@ -96,6 +104,7 @@ def action_step(actions, label, cmd, critical=True, timeout=30):
     if critical and not ok:
         raise RuntimeError(f'{label}: {item["output"] or "sin salida"}')
     return ok,out
+# Extrae los parámetros de emulación de la salida de tc qdisc.
 def parse_qdisc(out):
     d=j=l=0.0
     m=re.search(r'delay\s+(\d+\.?\d*)ms\s*(\d+\.?\d*)ms',out,re.I)
@@ -106,6 +115,7 @@ def parse_qdisc(out):
     m=re.search(r'loss\s+(\d+\.?\d*)%',out,re.I)
     if m: l=float(m.group(1))
     return {'delay':d,'jitter':j,'loss':l}
+# Lee los contadores de tráfico de la interfaz.
 def traffic(i):
     try:
         i=iface_ok(i); r=subprocess.run(f'ifstat -i {i} 0.1 1',shell=True,capture_output=True,text=True,timeout=5)
@@ -115,6 +125,7 @@ def traffic(i):
         kout=float(vals[1]) if len(vals)>1 and vals[1].replace('.','',1).isdigit() else 0.0
     except Exception: kin=kout=0.0
     return {'kbps_in':kin,'kbps_out':kout,'mbps_in':kin/1000,'mbps_out':kout/1000,'kb_in':kin/8,'kb_out':kout/8,'mb_in':kin/8000,'mb_out':kout/8000}
+# Agrupa el tráfico y los parámetros de emulación de las interfaces controladas.
 def collect():
     s={}
     for i in CONTROL_INTERFACES:
@@ -138,6 +149,7 @@ def collect():
             'wan_gateway':meta.get('wan_gateway','')
         })
     return s
+# Convierte la entrada en un número y comprueba sus límites.
 def to_number(value, name, min_value=0.0, max_value=None):
     try:
         text=str(value).strip().replace(',', '.')
@@ -150,12 +162,14 @@ def to_number(value, name, min_value=0.0, max_value=None):
         raise ValueError(f'{name} debe ser menor o igual a {max_value}')
     return number
 
+# Formatea el número para utilizarlo en los parámetros de tc.
 def tc_num(value):
     value=float(value)
     if value.is_integer():
         return str(int(value))
     return (f'{value:.3f}').rstrip('0').rstrip('.')
 
+# Lee los parámetros de emulación guardados por interfaz.
 def load_netem_state():
     try:
         with open(NETEM_STATE_FILE, 'r', encoding='utf-8') as f:
@@ -164,6 +178,7 @@ def load_netem_state():
     except Exception:
         return {}
 
+# Persiste retardo, variación y pérdida para la interfaz.
 def save_netem_state(iface, delay, jitter, loss):
     try:
         data=load_netem_state()
@@ -177,6 +192,7 @@ def save_netem_state(iface, delay, jitter, loss):
         logger.error(f'No se pudo guardar estado netem para {iface}: {e}')
         return False
 
+# Elimina del estado persistente la emulación asociada a la interfaz.
 def remove_netem_state(iface):
     try:
         data=load_netem_state()
@@ -189,12 +205,14 @@ def remove_netem_state(iface):
     except Exception as e:
         logger.error(f'No se pudo limpiar estado netem para {iface}: {e}')
 
+# Retira la disciplina de cola y borra los parámetros guardados para la interfaz.
 def clear_netem(i):
     i=iface_ok(i)
     ok,out=run(f'sudo tc qdisc del dev {i} root 2>/dev/null || true')
     remove_netem_state(i)
     return True,out
 
+# Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
 def apply_netem(i,d,j,l):
     i=iface_ok(i)
     d=to_number(d,'delay',0.0)
@@ -220,10 +238,12 @@ def apply_netem(i,d,j,l):
     return False,out
 if TELEGRAM_ENABLED and Updater:
     SELECT,DELAY,JITTER,LOSS=range(1,5)
+    # Abre la conversación del bot y ofrece las interfaces disponibles.
     def start(update,ctx):
         if str(update.effective_chat.id)!=TELEGRAM_CHAT_ID: update.message.reply_text('Acceso no autorizado.'); return -1
         kb=[[InlineKeyboardButton((INTERFACE_META.get(i,{}).get('label',i))[:60],callback_data=f'select_{i}')] for i in CONTROL_INTERFACES]
         update.message.reply_text('Selecciona la interfaz:',reply_markup=InlineKeyboardMarkup(kb)); return SELECT
+    # Procesa la selección de interfaz y ofrece los controles de emulación.
     def sel(update,ctx):
         q=update.callback_query; q.answer(); i=q.data.split('_',1)[1]
         if i not in CONTROL_INTERFACES: q.edit_message_text('Selección inválida.'); return -1
@@ -236,6 +256,7 @@ if TELEGRAM_ENABLED and Updater:
             [InlineKeyboardButton('Manual',callback_data=f'manual|{i}'), InlineKeyboardButton('Reset',callback_data=f'quick|{i}|0|0|0')]
         ]
         q.edit_message_text(f'Interfaz {label}. Elige preset o modo manual:',reply_markup=InlineKeyboardMarkup(kb)); return DELAY
+    # Aplica un perfil de emulación o inicia la entrada manual de parámetros.
     def quick(update,ctx):
         q=update.callback_query; q.answer()
         parts=q.data.split('|')
@@ -249,14 +270,17 @@ if TELEGRAM_ENABLED and Updater:
         label=INTERFACE_META.get(i,{}).get('label',i)
         q.edit_message_text(f'Aplicado preset en {label}: delay={d}ms jitter={j}ms pérdida={l}%. {out}' if ok else f'Error en {label}: {out}')
         return -1
+    # Recoge la latencia de la conversación y solicita la variación.
     def setd(update,ctx):
         try: v=to_number(update.message.text,'delay',0.0)
         except Exception as e: update.message.reply_text(f'Número inválido para delay: {e}'); return DELAY
         ctx.user_data['delay']=v; update.message.reply_text('Jitter ms:'); return JITTER
+    # Recoge la variación de latencia y solicita el porcentaje de pérdida.
     def setj(update,ctx):
         try: v=to_number(update.message.text,'jitter',0.0)
         except Exception as e: update.message.reply_text(f'Número inválido para jitter: {e}'); return JITTER
         ctx.user_data['jitter']=v; update.message.reply_text('Ruido/pérdida %:'); return LOSS
+    # Recoge la pérdida y aplica los parámetros reunidos durante la conversación.
     def setl(update,ctx):
         try: l=to_number(update.message.text,'pérdida',0.0,100.0)
         except Exception as e: update.message.reply_text(f'Número inválido para pérdida: {e}'); return LOSS
@@ -270,7 +294,9 @@ if TELEGRAM_ENABLED and Updater:
         else:
             update.message.reply_text(f'Error en {label}: {out}')
         return -1
+    # Termina la conversación de configuración y lo comunica al chat.
     def cancel(update,ctx): update.message.reply_text('Cancelado.'); return -1
+    # Inicia el sondeo del bot y registra sus manejadores de conversación.
     def bot():
         try:
             u=Updater(TELEGRAM_TOKEN,use_context=True); dp=u.dispatcher
@@ -280,6 +306,7 @@ if TELEGRAM_ENABLED and Updater:
     threading.Thread(target=bot,daemon=True).start()
 if TELEGRAM_ENABLED and not Updater:
     TG_STATE={}
+    # Envía una petición al método indicado de la API de Telegram.
     def tg_api(method, payload=None):
         url=f'https://api.telegram.org/bot{TELEGRAM_TOKEN}/{method}'
         try:
@@ -289,12 +316,16 @@ if TELEGRAM_ENABLED and not Updater:
         except Exception as e:
             logger.error(f'Telegram API {method} error: {e}')
             return False, {}
+    # Comprueba si el chat está autorizado para operar el bot.
     def tg_allowed(chat_id):
         return (not TELEGRAM_CHAT_ID) or str(chat_id)==str(TELEGRAM_CHAT_ID)
+    # Busca la etiqueta legible de la interfaz para los mensajes.
     def tg_iface_label(i):
         return INTERFACE_META.get(i,{}).get('label',i) if isinstance(INTERFACE_META,dict) else i
+    # Construye los botones de selección de interfaz.
     def tg_iface_keyboard():
         return {'inline_keyboard':[[{'text':tg_iface_label(i)[:60],'callback_data':f'select_{i}'}] for i in CONTROL_INTERFACES]}
+    # Construye los botones de perfiles de emulación de la interfaz elegida.
     def tg_preset_keyboard(i):
         return {'inline_keyboard':[
             [{'text':'100ms','callback_data':f'quick|{i}|100|0|0'},{'text':'300ms','callback_data':f'quick|{i}|300|0|0'},{'text':'500ms','callback_data':f'quick|{i}|500|0|0'}],
@@ -302,14 +333,17 @@ if TELEGRAM_ENABLED and not Updater:
             [{'text':'Loss 1%','callback_data':f'quick|{i}|0|0|1'},{'text':'Loss 5%','callback_data':f'quick|{i}|0|0|5'},{'text':'Loss 10%','callback_data':f'quick|{i}|0|0|10'}],
             [{'text':'Manual','callback_data':f'manual|{i}'},{'text':'Reset','callback_data':f'quick|{i}|0|0|0'}]
         ]}
+    # Envía al chat un texto con su teclado opcional.
     def tg_send(chat_id, text, markup=None):
         payload={'chat_id':chat_id,'text':text}
         if markup: payload['reply_markup']=markup
         return tg_api('sendMessage',payload)
+    # Actualiza el texto y los controles de un mensaje ya enviado.
     def tg_edit(chat_id, message_id, text, markup=None):
         payload={'chat_id':chat_id,'message_id':message_id,'text':text}
         if markup: payload['reply_markup']=markup
         return tg_api('editMessageText',payload)
+    # Interpreta los mensajes de texto recibidos por el bot HTTP.
     def tg_handle_text(msg):
         chat_id=msg.get('chat',{}).get('id')
         text=(msg.get('text') or '').strip()
@@ -337,6 +371,7 @@ if TELEGRAM_ENABLED and not Updater:
                 TG_STATE.pop(str(chat_id),None); return
         except Exception as e:
             tg_send(chat_id,f'Valor invalido: {e}')
+    # Procesa la selección de un botón en el bot HTTP.
     def tg_handle_callback(cb):
         chat_id=cb.get('message',{}).get('chat',{}).get('id')
         msg_id=cb.get('message',{}).get('message_id')
@@ -359,6 +394,7 @@ if TELEGRAM_ENABLED and not Updater:
             ok,out=apply_netem(iface,delay,jitter,loss)
             label=tg_iface_label(iface)
             tg_edit(chat_id,msg_id,f'Aplicado preset en {label}: delay={delay}ms jitter={jitter}ms perdida={loss}%. {out}' if ok else f'Error en {label}: {out}')
+    # Sondea Telegram por HTTP y distribuye mensajes y pulsaciones de botones.
     def tg_http_bot():
         offset=0
         while True:
@@ -375,7 +411,9 @@ if TELEGRAM_ENABLED and not Updater:
                 time.sleep(5)
     threading.Thread(target=tg_http_bot,daemon=True).start()
 TEMPLATE=r"""
-<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Ryuz WAN Simulator</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/chart.js'></script><style>:root{--ryuz-green:#01a982;--ryuz-ink:#18212a;--ryuz-teal:#0b7f77;--ryuz-cyan:#00c8ff;--ryuz-purple:#614ad3;--ryuz-bg:#f4faf8}body{background:radial-gradient(circle at 15% 0%,rgba(1,169,130,.22),transparent 28%),linear-gradient(135deg,#f7fffc,#eef6ff 58%,#fff7fb);color:var(--ryuz-ink);min-height:100vh}.card{background:rgba(255,255,255,.94);border:1px solid rgba(1,169,130,.28);border-top:5px solid var(--ryuz-green);border-radius:8px;box-shadow:0 18px 42px rgba(24,33,42,.12)}.form-control,.form-select{background:#fff;color:var(--ryuz-ink);border:1px solid rgba(24,33,42,.18)}.btn-primary{background:var(--ryuz-green);border-color:var(--ryuz-green);color:#071512;font-weight:700}.btn-outline-light{border-color:var(--ryuz-green);color:var(--ryuz-ink);background:#fff}.btn-outline-light:hover{background:var(--ryuz-green);border-color:var(--ryuz-green);color:#071512}.output{background:#10251f;color:#dffcf3;padding:10px;border-radius:6px;white-space:pre-wrap}.chart-container{height:200px}.badge-soft{background:linear-gradient(135deg,var(--ryuz-green),var(--ryuz-cyan));color:#071512}details{background:#eefaf6;border:1px solid rgba(1,169,130,.24);border-radius:6px;padding:8px 10px;margin-top:10px}summary{cursor:pointer;color:var(--ryuz-teal);font-weight:700}</style></head><body><div class='container py-4'><h1 class='text-center'>Ryuz WAN Simulator</h1><p class='text-center'>L3/NAT y L2 Bridge por pares entrada/salida</p>{% with messages=get_flashed_messages(with_categories=true) %}{% for c,m in messages %}<div class='alert alert-{{c}}'>{{m}}</div>{% endfor %}{% endwith %}<div class='d-flex justify-content-center gap-2 mb-4 flex-wrap'><form method='post' action='{{url_for("configure")}}'><input type='hidden' name='action' value='reset_all'><button class='btn btn-primary'>Restablecer todas</button></form><a class='btn btn-outline-light' href='{{url_for("tls_settings")}}'>HTTPS</a><a class='btn btn-outline-light' href='{{url_for("prebeta")}}'>Pre-beta ReactUI</a><select id='unit' class='form-select w-auto' onchange='updateCharts()'><option value='mbps'>Mbps</option><option value='kbps'>Kbps</option><option value='mb'>MB/s</option><option value='kb'>KB/s</option></select></div><div class='row'>{% for i in interfaces %}<div class='col-md-6 col-lg-4 mb-4'><div class='card p-4 h-100'><h4>{{stats[i].label}}</h4><div>{% if stats[i].bridge %}<span class='badge badge-soft'>{{stats[i].bridge}}</span>{% endif %} {% if stats[i].role %}<span class='badge badge-soft'>{{stats[i].role}}</span>{% endif %}{% if stats[i].wan %}<span class='badge badge-soft'>WAN {{stats[i].wan}}</span>{% endif %}{% if stats[i].lan %}<span class='badge badge-soft'>LAN {{stats[i].lan}}</span>{% endif %}</div><details><summary>Detalles del enlace</summary><small>Interfaz: {{i}}{% if stats[i].subnet %}<br>Subred: {{stats[i].subnet}}{% endif %}{% if stats[i].wan_private %}<br>IP WAN privada: {{stats[i].wan_private}}{% endif %}{% if stats[i].wan_public %}<br>IP WAN pública: {{stats[i].wan_public}}{% endif %}{% if stats[i].wan_bw %}<br>BW estimado: {{stats[i].wan_bw}}{% endif %}{% if stats[i].peer %}<br>Peer: {{stats[i].peer}}{% endif %}{% if stats[i].mac %}<br>MAC WAN/Peer: {{stats[i].mac}}{% endif %}{% if stats[i].lan_mac %}<br>MAC LAN: {{stats[i].lan_mac}}{% endif %}</small></details><form method='post' action='{{url_for("configure")}}' class='mt-3'><input type='hidden' name='iface' value='{{i}}'><input type='hidden' name='action' value='apply'><label>Delay/latencia ms</label><input class='form-control' type='number' name='delay' step='.1' min='0' value='{{stats[i].delay}}'><label>Jitter ms</label><input class='form-control' type='number' name='jitter' step='.1' min='0' value='{{stats[i].jitter}}'><label>Ruido/Pérdida %</label><input class='form-control' type='number' name='loss' step='.1' min='0' max='100' value='{{stats[i].loss}}'><div class='mt-3 d-flex gap-2'><button class='btn btn-primary'>Aplicar</button><button class='btn btn-warning' onclick='this.form.elements["action"].value="reset"'>Restablecer</button></div></form><div class='mt-3 d-flex flex-wrap gap-1'>{% for label,d,j,l in quicks %}<form method='post' action='{{url_for("configure")}}'><input type='hidden' name='iface' value='{{i}}'><input type='hidden' name='action' value='apply'><input type='hidden' name='delay' value='{{d}}'><input type='hidden' name='jitter' value='{{j}}'><input type='hidden' name='loss' value='{{l}}'><button class='btn btn-outline-light btn-sm'>{{label}}</button></form>{% endfor %}</div><div class='chart-container mt-3'><canvas id='c{{loop.index}}'></canvas></div><pre class='output mt-2' id='o{{loop.index}}'></pre></div></div>{% endfor %}</div><div class='text-center'>Ryuz WAN Simulator - Versión __WANSIM_VERSION__</div></div><script>const data={{chart|safe}};let charts={};function updateCharts(){let u=document.getElementById('unit').value;data.forEach((x,n)=>{let s=x.stats,vals=[s[u+'_in'],s[u+'_out'],s.delay,s.jitter,s.loss],id='c'+(n+1),ctx=document.getElementById(id);if(!ctx)return;if(charts[id]){charts[id].data.datasets[0].data=vals;charts[id].update()}else{charts[id]=new Chart(ctx.getContext('2d'),{type:'bar',data:{labels:['Entrada','Salida','Delay','Jitter','Ruido/Pérdida'],datasets:[{label:x.label,data:vals,borderWidth:1,backgroundColor:['#01a982','#00c8ff','#614ad3','#ffb000','#ff5a7a']}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}})}document.getElementById('o'+(n+1)).innerText='WAN: '+(s.wan||'')+'\nLAN: '+(s.lan||'')+'\nSubred: '+(s.subnet||'')+'\nDelay: '+Number(s.delay).toFixed(1)+' ms\nJitter: '+Number(s.jitter).toFixed(1)+' ms\nRuido/Pérdida: '+Number(s.loss).toFixed(1)+' %\nEntrada: '+Number(s[u+'_in']).toFixed(2)+' '+u+'\nSalida: '+Number(s[u+'_out']).toFixed(2)+' '+u})}window.onload=updateCharts;</script></body></html>
+<!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Ryuz WAN Simulator</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/chart.js'></script><style>:root{--ryuz-green:#01a982;--ryuz-ink:#18212a;--ryuz-teal:#0b7f77;--ryuz-cyan:#00c8ff;--ryuz-purple:#614ad3;--ryuz-bg:#f4faf8}body{background:radial-gradient(circle at 15% 0%,rgba(1,169,130,.22),transparent 28%),linear-gradient(135deg,#f7fffc,#eef6ff 58%,#fff7fb);color:var(--ryuz-ink);min-height:100vh}.card{background:rgba(255,255,255,.94);border:1px solid rgba(1,169,130,.28);border-top:5px solid var(--ryuz-green);border-radius:8px;box-shadow:0 18px 42px rgba(24,33,42,.12)}.form-control,.form-select{background:#fff;color:var(--ryuz-ink);border:1px solid rgba(24,33,42,.18)}.btn-primary{background:var(--ryuz-green);border-color:var(--ryuz-green);color:#071512;font-weight:700}.btn-outline-light{border-color:var(--ryuz-green);color:var(--ryuz-ink);background:#fff}.btn-outline-light:hover{background:var(--ryuz-green);border-color:var(--ryuz-green);color:#071512}.output{background:#10251f;color:#dffcf3;padding:10px;border-radius:6px;white-space:pre-wrap}.chart-container{height:200px}.badge-soft{background:linear-gradient(135deg,var(--ryuz-green),var(--ryuz-cyan));color:#071512}details{background:#eefaf6;border:1px solid rgba(1,169,130,.24);border-radius:6px;padding:8px 10px;margin-top:10px}summary{cursor:pointer;color:var(--ryuz-teal);font-weight:700}</style></head><body><div class='container py-4'><h1 class='text-center'>Ryuz WAN Simulator</h1><p class='text-center'>L3/NAT y L2 Bridge por pares entrada/salida</p>{% with messages=get_flashed_messages(with_categories=true) %}{% for c,m in messages %}<div class='alert alert-{{c}}'>{{m}}</div>{% endfor %}{% endwith %}<div class='d-flex justify-content-center gap-2 mb-4 flex-wrap'><form method='post' action='{{url_for("configure")}}'><input type='hidden' name='action' value='reset_all'><button class='btn btn-primary'>Restablecer todas</button></form><a class='btn btn-outline-light' href='{{url_for("tls_settings")}}'>HTTPS</a><a class='btn btn-outline-light' href='{{url_for("prebeta")}}'>Pre-beta ReactUI</a><select id='unit' class='form-select w-auto' onchange='updateCharts()'><option value='mbps'>Mbps</option><option value='kbps'>Kbps</option><option value='mb'>MB/s</option><option value='kb'>KB/s</option></select></div><div class='row'>{% for i in interfaces %}<div class='col-md-6 col-lg-4 mb-4'><div class='card p-4 h-100'><h4>{{stats[i].label}}</h4><div>{% if stats[i].bridge %}<span class='badge badge-soft'>{{stats[i].bridge}}</span>{% endif %} {% if stats[i].role %}<span class='badge badge-soft'>{{stats[i].role}}</span>{% endif %}{% if stats[i].wan %}<span class='badge badge-soft'>WAN {{stats[i].wan}}</span>{% endif %}{% if stats[i].lan %}<span class='badge badge-soft'>LAN {{stats[i].lan}}</span>{% endif %}</div><details><summary>Detalles del enlace</summary><small>Interfaz: {{i}}{% if stats[i].subnet %}<br>Subred: {{stats[i].subnet}}{% endif %}{% if stats[i].wan_private %}<br>IP WAN privada: {{stats[i].wan_private}}{% endif %}{% if stats[i].wan_public %}<br>IP WAN pública: {{stats[i].wan_public}}{% endif %}{% if stats[i].wan_bw %}<br>BW estimado: {{stats[i].wan_bw}}{% endif %}{% if stats[i].peer %}<br>Peer: {{stats[i].peer}}{% endif %}{% if stats[i].mac %}<br>MAC WAN/Peer: {{stats[i].mac}}{% endif %}{% if stats[i].lan_mac %}<br>MAC LAN: {{stats[i].lan_mac}}{% endif %}</small></details><form method='post' action='{{url_for("configure")}}' class='mt-3'><input type='hidden' name='iface' value='{{i}}'><input type='hidden' name='action' value='apply'><label>Delay/latencia ms</label><input class='form-control' type='number' name='delay' step='.1' min='0' value='{{stats[i].delay}}'><label>Jitter ms</label><input class='form-control' type='number' name='jitter' step='.1' min='0' value='{{stats[i].jitter}}'><label>Ruido/Pérdida %</label><input class='form-control' type='number' name='loss' step='.1' min='0' max='100' value='{{stats[i].loss}}'><div class='mt-3 d-flex gap-2'><button class='btn btn-primary'>Aplicar</button><button class='btn btn-warning' onclick='this.form.elements["action"].value="reset"'>Restablecer</button></div></form><div class='mt-3 d-flex flex-wrap gap-1'>{% for label,d,j,l in quicks %}<form method='post' action='{{url_for("configure")}}'><input type='hidden' name='iface' value='{{i}}'><input type='hidden' name='action' value='apply'><input type='hidden' name='delay' value='{{d}}'><input type='hidden' name='jitter' value='{{j}}'><input type='hidden' name='loss' value='{{l}}'><button class='btn btn-outline-light btn-sm'>{{label}}</button></form>{% endfor %}</div><div class='chart-container mt-3'><canvas id='c{{loop.index}}'></canvas></div><pre class='output mt-2' id='o{{loop.index}}'></pre></div></div>{% endfor %}</div><div class='text-center'>Ryuz WAN Simulator - Versión __WANSIM_VERSION__</div></div><script>const data={{chart|safe}};let charts={};
+// Redibuja los gráficos por interfaz con la unidad seleccionada.
+function updateCharts(){let u=document.getElementById('unit').value;data.forEach((x,n)=>{let s=x.stats,vals=[s[u+'_in'],s[u+'_out'],s.delay,s.jitter,s.loss],id='c'+(n+1),ctx=document.getElementById(id);if(!ctx)return;if(charts[id]){charts[id].data.datasets[0].data=vals;charts[id].update()}else{charts[id]=new Chart(ctx.getContext('2d'),{type:'bar',data:{labels:['Entrada','Salida','Delay','Jitter','Ruido/Pérdida'],datasets:[{label:x.label,data:vals,borderWidth:1,backgroundColor:['#01a982','#00c8ff','#614ad3','#ffb000','#ff5a7a']}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}})}document.getElementById('o'+(n+1)).innerText='WAN: '+(s.wan||'')+'\nLAN: '+(s.lan||'')+'\nSubred: '+(s.subnet||'')+'\nDelay: '+Number(s.delay).toFixed(1)+' ms\nJitter: '+Number(s.jitter).toFixed(1)+' ms\nRuido/Pérdida: '+Number(s.loss).toFixed(1)+' %\nEntrada: '+Number(s[u+'_in']).toFixed(2)+' '+u+'\nSalida: '+Number(s[u+'_out']).toFixed(2)+' '+u})}window.onload=updateCharts;</script></body></html>
 """
 
 TLS_TEMPLATE=r"""
@@ -386,17 +424,25 @@ PREBETA_TEMPLATE=r"""
 <!doctype html><html lang='es'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Pre-beta ReactUI - Ryuz WAN Simulator</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css' rel='stylesheet'><script src='https://unpkg.com/react@18/umd/react.development.js'></script><script src='https://unpkg.com/react-dom@18/umd/react-dom.development.js'></script><script src='https://unpkg.com/@babel/standalone/babel.min.js'></script><style>:root{--g:#01a982;--ink:#18212a;--cyan:#00c8ff;--purple:#614ad3;--mag:#ff5a7a;--bg:#f4faf8}body{background:radial-gradient(circle at 12% 0%,rgba(1,169,130,.22),transparent 28%),linear-gradient(135deg,#f7fffc,#eef6ff 58%,#fff7fb);color:var(--ink);min-height:100vh}.panel{background:rgba(255,255,255,.96);border:1px solid rgba(1,169,130,.25);border-top:5px solid var(--g);border-radius:8px;padding:18px;box-shadow:0 18px 42px rgba(24,33,42,.12)}.pill{display:inline-flex;gap:6px;align-items:center;border-radius:999px;padding:4px 10px;background:#e9faf5;color:#0b645c;font-weight:700}.btn-primary{background:var(--g);border-color:var(--g);color:#071512;font-weight:700}.btn-outline-dark{border-color:var(--g)}.diagram{background:#10251f;color:#dffcf3;border-radius:8px;padding:14px;white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace}.service-ok{color:#078765;font-weight:700}.service-bad{color:#b42318;font-weight:700}.table{--bs-table-bg:transparent}</style></head><body><div id='root'></div><script type='text/babel'>
 const {useEffect,useState}=React;
 const emptyDraft={topology:'nat',l3:{segment:'10.254',links:[{wan:'',lan:'',vlans:10,startVlan:100,baseOctet:10}]},bridge:{pairs:[{in:'',out:''},{in:'',out:''},{in:'',out:''}]},telegram:{bots:[{name:'principal',token:'',chatId:''}]}};
+# Muestra el estado del host y los controles de configuración del panel integrado.
 function App(){
   const [state,setState]=useState(null); const [draft,setDraft]=useState(emptyDraft); const [msg,setMsg]=useState('');
+  // Carga el estado y el borrador de configuración desde el panel.
   const load=()=>fetch('/api/prebeta/state').then(r=>r.json()).then(d=>{setState(d); setDraft(Object.assign({},emptyDraft,d.draft||{}));});
   useEffect(()=>{load();},[]);
+  // Envía el borrador al servidor para guardarlo.
   const save=()=>fetch('/api/prebeta/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)}).then(r=>r.json()).then(d=>setMsg(d.message||'Guardado'));
+  // Solicita el reinicio del servicio seleccionado.
   const restart=s=>fetch('/api/prebeta/daemon/restart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({service:s})}).then(r=>r.json()).then(d=>{setMsg(d.message||d.error); setTimeout(load,1200);});
+  // Prueba los datos del bot introducidos en el formulario.
   const validateBot=b=>fetch('/api/prebeta/telegram/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json()).then(d=>setMsg(d.message||d.error));
   if(!state)return <div className='container py-4'>Cargando...</div>;
   const ifaces=state.interfaces||[];
+  // Cambia un campo del enlace L3 seleccionado en el borrador.
   const setL3=(idx,key,val)=>{const links=[...(draft.l3?.links||[])]; links[idx]={...links[idx],[key]:val}; setDraft({...draft,l3:{...draft.l3,links}})};
+  // Cambia un puerto del par de puente seleccionado en el borrador.
   const setBridge=(idx,key,val)=>{const pairs=[...(draft.bridge?.pairs||[])]; pairs[idx]={...pairs[idx],[key]:val}; setDraft({...draft,bridge:{...draft.bridge,pairs}})};
+  // Añade un enlace L3 con valores iniciales al formulario.
   const addL3=()=>setDraft({...draft,l3:{...draft.l3,links:[...(draft.l3?.links||[]),{wan:'',lan:'',vlans:10,startVlan:200,baseOctet:20}].slice(0,2)}});
   const diagram=draft.topology==='bridge' ? (draft.bridge?.pairs||[]).filter(p=>p.in||p.out).map((p,i)=>`L2L #${i+1}: ${p.in||'entrada'} <== bridge ==> ${p.out||'salida'}`).join('\\n') : (draft.l3?.links||[]).map((l,i)=>`WAN ${i+1}: ${l.wan||'wan'}\\n  | NAT/DHCP VLAN ${l.startVlan||100}-${Number(l.startVlan||100)+Number(l.vlans||1)-1}\\nLAN ${i+1}: ${l.lan||'lan'} -> ${draft.l3?.segment||'10.254'}.${l.baseOctet||10}.0/24`).join('\\n\\n');
   return <div className='container-fluid py-4 px-4'><div className='d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2'><div><h1>Pre-beta ReactUI</h1><span className='pill'>Version 2 draft</span> <span className='pill'>V1 estable sincronizada</span></div><a className='btn btn-outline-dark' href='/'>Volver a V1</a></div>{msg&&<div className='alert alert-info'>{msg}</div>}<div className='row g-3'><div className='col-xl-4'><div className='panel mb-3'><h4>Topologia</h4><select className='form-select mb-3' value={draft.topology} onChange={e=>setDraft({...draft,topology:e.target.value})}><option value='nat'>L3 / NAT</option><option value='bridge'>Bridge L2L</option></select>{draft.topology==='nat'&&<div><label>Segmento recomendado</label><select className='form-select mb-3' value={draft.l3?.segment||'10.254'} onChange={e=>setDraft({...draft,l3:{...draft.l3,segment:e.target.value}})}><option>10.254</option><option>172.16</option><option>192.168</option></select>{(draft.l3?.links||[]).map((l,i)=><div className='border rounded p-2 mb-2' key={i}><strong>WAN/LAN #{i+1}</strong><select className='form-select my-1' value={l.wan||''} onChange={e=>setL3(i,'wan',e.target.value)}><option value=''>WAN</option>{ifaces.map(x=><option key={x.name}>{x.name}</option>)}</select><select className='form-select my-1' value={l.lan||''} onChange={e=>setL3(i,'lan',e.target.value)}><option value=''>LAN trunk</option>{ifaces.map(x=><option key={x.name}>{x.name}</option>)}</select><div className='row g-2'><div className='col'><input className='form-control' type='number' value={l.vlans||1} onChange={e=>setL3(i,'vlans',e.target.value)} placeholder='VLANs'/></div><div className='col'><input className='form-control' type='number' value={l.startVlan||100} onChange={e=>setL3(i,'startVlan',e.target.value)} placeholder='VLAN inicial'/></div><div className='col'><input className='form-control' type='number' value={l.baseOctet||10} onChange={e=>setL3(i,'baseOctet',e.target.value)} placeholder='Octeto'/></div></div></div>)}<button className='btn btn-sm btn-outline-dark' onClick={addL3}>Agregar WAN/LAN</button></div>}{draft.topology==='bridge'&&<div>{(draft.bridge?.pairs||[]).map((p,i)=><div className='border rounded p-2 mb-2' key={i}><strong>L2L #{i+1}</strong><select className='form-select my-1' value={p.in||''} onChange={e=>setBridge(i,'in',e.target.value)}><option value=''>Entrada</option>{ifaces.map(x=><option key={x.name}>{x.name}</option>)}</select><select className='form-select my-1' value={p.out||''} onChange={e=>setBridge(i,'out',e.target.value)}><option value=''>Salida</option>{ifaces.map(x=><option key={x.name}>{x.name}</option>)}</select></div>)}</div>}<button className='btn btn-primary mt-2' onClick={save}>Guardar draft</button></div><div className='panel'><h4>Telegram multi-bot</h4>{(draft.telegram?.bots||[]).map((b,i)=><div className='border rounded p-2 mb-2' key={i}><input className='form-control my-1' value={b.name||''} onChange={e=>{const bots=[...(draft.telegram?.bots||[])]; bots[i]={...bots[i],name:e.target.value}; setDraft({...draft,telegram:{bots}})}} placeholder='Nombre'/><input className='form-control my-1' value={b.token||''} onChange={e=>{const bots=[...(draft.telegram?.bots||[])]; bots[i]={...bots[i],token:e.target.value}; setDraft({...draft,telegram:{bots}})}} placeholder='Bot token'/><input className='form-control my-1' value={b.chatId||''} onChange={e=>{const bots=[...(draft.telegram?.bots||[])]; bots[i]={...bots[i],chatId:e.target.value}; setDraft({...draft,telegram:{bots}})}} placeholder='Chat ID'/><button className='btn btn-sm btn-outline-dark' onClick={()=>validateBot(b)}>Validar sincronizacion</button></div>)}<button className='btn btn-sm btn-outline-dark' onClick={()=>setDraft({...draft,telegram:{bots:[...(draft.telegram?.bots||[]),{name:'bot',token:'',chatId:''}]}})}>Agregar bot</button></div></div><div className='col-xl-4'><div className='panel mb-3'><h4>Resumen conceptual</h4><div className='diagram'>{diagram||'Define interfaces para generar el diagrama.'}</div></div><div className='panel'><h4>Interfaces detectadas</h4><div className='table-responsive'><table className='table table-sm'><thead><tr><th>Interfaz</th><th>IP</th><th>MAC</th><th>Estado</th></tr></thead><tbody>{ifaces.map(x=><tr key={x.name}><td>{x.name}</td><td>{x.ip||'-'}</td><td>{x.mac||'-'}</td><td>{x.state}</td></tr>)}</tbody></table></div></div></div><div className='col-xl-4'><div className='panel mb-3'><h4>Daemons</h4>{(state.daemons||[]).map(s=><div className='d-flex justify-content-between align-items-center border-bottom py-2' key={s.name}><div><strong>{s.name}</strong><br/><span className={s.active==='active'?'service-ok':'service-bad'}>{s.active||'unknown'}</span> / {s.enabled||'unknown'}</div><button className='btn btn-sm btn-outline-dark' onClick={()=>restart(s.name)}>Restart</button></div>)}</div><div className='panel'><h4>DHCP leases</h4><div className='table-responsive'><table className='table table-sm'><thead><tr><th>IP</th><th>Host</th><th>MAC</th><th>Estado</th></tr></thead><tbody>{(state.leases||[]).map((l,i)=><tr key={i}><td>{l.ip}</td><td>{l.host||'-'}</td><td>{l.mac||'-'}</td><td>{l.state||'-'}</td></tr>)}</tbody></table></div></div></div></div></div>
@@ -431,16 +477,25 @@ REACTUI_STAGE_TEMPLATE=r"""
 <script type="text/babel">
 const {useEffect,useState}=React;
 const emptyDraft={topology:'nat',l3:{segment:'10.254',links:[{wan:'',lan:'',lanMode:'vlan',vlans:10,startVlan:100,baseOctet:10,wanMode:'dhcp',wanIp:'',wanMask:'24',wanGateway:''}]},bridge:{pairs:[{in:'',out:''},{in:'',out:''},{in:'',out:''}]},telegram:{bots:[{name:'principal',token:'',chatId:''}]}};
+# Muestra el estado del host y los controles de configuración del panel integrado.
 function App(){
   const [state,setState]=useState(null),[draft,setDraft]=useState(emptyDraft),[result,setResult]=useState(null),[linuxPassword,setLinuxPassword]=useState(''),[live,setLive]=useState({iface:'',delay:0,jitter:0,loss:0});
+  // Carga el estado y el borrador de configuración desde el panel.
   const load=()=>fetch('/api/prebeta/state').then(r=>r.json()).then(d=>{setState(d); setDraft({...emptyDraft,...(d.draft||{})});});
   useEffect(()=>{load();},[]);
+  // Envía datos JSON a una operación del panel y decodifica la respuesta.
   const api=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).then(setResult);
+  // Envía la topología editada al servidor para su aplicación.
   const submit=()=>fetch('/api/reactui/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)}).then(r=>r.json()).then(d=>{setResult(d); load();});
+  // Aplica o restablece la emulación en la interfaz seleccionada.
   const applyLive=(reset=false)=>{const iface=live.iface||((state.controlInterfaces||[])[0]||''); const body=reset?{iface,delay:0,jitter:0,loss:0}:{...live,iface}; fetch('/api/reactui/netem',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json()).then(d=>{setResult(d); if(reset)setLive({...live,iface,delay:0,jitter:0,loss:0}); load();});};
+  // Solicita mostrar los datos de Telegram tras verificar la contraseña.
   const revealTelegram=()=>fetch('/api/prebeta/telegram/reveal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:linuxPassword})}).then(r=>r.json()).then(d=>{setResult(d); if(d.ok){setDraft({...draft,telegram:{bots:d.bots||[]}}); setLinuxPassword('');}});
+  // Cambia un campo del enlace L3 seleccionado en el borrador.
   const setL3=(i,k,v)=>{const links=[...(draft.l3?.links||[])]; links[i]={...links[i],[k]:v}; setDraft({...draft,l3:{...draft.l3,links}})};
+  // Cambia un puerto del par de puente seleccionado en el borrador.
   const setBridge=(i,k,v)=>{const pairs=[...(draft.bridge?.pairs||[])]; pairs[i]={...pairs[i],[k]:v}; setDraft({...draft,bridge:{...draft.bridge,pairs}})};
+  // Añade un enlace L3 con valores iniciales al formulario.
   const addL3=()=>setDraft({...draft,l3:{...draft.l3,links:[...(draft.l3?.links||[]),{wan:'',lan:'',lanMode:'vlan',vlans:10,startVlan:200,baseOctet:20,wanMode:'dhcp',wanIp:'',wanMask:'24',wanGateway:''}].slice(0,2)}});
   if(!state)return <div className="container py-4">Cargando...</div>;
   const ifaces=state.interfaces||[];
@@ -464,7 +519,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
 </script></body></html>
 """
 
+# Difiere el reinicio del servicio para que pueda terminar la respuesta HTTP.
 def restart_service_later():
+    # Espera y solicita el reinicio del servicio del panel.
     def _restart():
         try:
             subprocess.run('sudo systemctl restart wansim.service',shell=True,timeout=20)
@@ -472,6 +529,7 @@ def restart_service_later():
             logger.error(f'No se pudo reiniciar wansim.service: {e}')
     threading.Timer(1.0,_restart).start()
 
+# Guarda si HTTPS debe estar habilitado en la configuración del panel.
 def write_tls_config(enabled):
     try:
         lines=[]
@@ -493,17 +551,20 @@ def write_tls_config(enabled):
     except Exception as e:
         logger.error(f'No se pudo actualizar config TLS: {e}')
 
+# Copia el archivo subido desde el campo indicado al destino local.
 def save_upload(field, target):
     item=request.files.get(field)
     if not item or not item.filename:
         raise ValueError(f'Archivo requerido: {field}')
     item.save(target)
 
+# Comprueba que el material TLS instalado pueda utilizarse como par.
 def validate_tls_pair():
     import ssl
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(TLS_CERT_FILE,TLS_KEY_FILE)
 
+# Convierte e instala el certificado y la clave enviados en el formulario.
 def install_tls_from_request():
     os.makedirs(TLS_DIR,exist_ok=True)
     os.chmod(TLS_DIR,0o700)
@@ -535,10 +596,12 @@ def install_tls_from_request():
     write_tls_config(True)
 
 @app.route('/tls')
+# Consulta la configuración y el estado de HTTPS.
 def tls_settings():
     return render_template_string(TLS_TEMPLATE, enabled=tls_is_ready())
 
 @app.route('/tls/upload',methods=['POST'])
+# Procesa la carga de material TLS y prepara la activación de HTTPS.
 def tls_upload():
     try:
         install_tls_from_request()
@@ -550,6 +613,7 @@ def tls_upload():
     return redirect(url_for('tls_settings'))
 
 @app.route('/tls/disable',methods=['POST'])
+# Desactiva HTTPS en la configuración del panel.
 def tls_disable():
     try:
         if TLS_ENABLE_FILE and os.path.exists(TLS_ENABLE_FILE): os.remove(TLS_ENABLE_FILE)
@@ -560,6 +624,7 @@ def tls_disable():
         flash(f'No se pudo desactivar HTTPS: {e}','danger')
     return redirect(url_for('tls_settings'))
 
+# Lee los parámetros guardados en el archivo de configuración del panel.
 def read_config_file():
     data={}
     try:
@@ -579,6 +644,7 @@ def read_config_file():
         pass
     return data
 
+# Enumera las interfaces disponibles y su estado.
 def list_interfaces():
     items=[]
     root='/sys/class/net'
@@ -604,6 +670,7 @@ def list_interfaces():
         items.append({'name':name,'mac':mac,'state':state,'ip':ip_map.get(name,'')})
     return items
 
+# Consulta el estado del servicio indicado en systemd.
 def service_state(name):
     safe={'wansim.service','wansim-l2-persist.service','isc-dhcp-server','dhcpd','iptables'}
     if name not in safe:
@@ -612,6 +679,7 @@ def service_state(name):
     ok_e,out_e=run(f'systemctl is-enabled {name} 2>/dev/null || true')
     return {'name':name,'active':out_a.strip() or 'unknown','enabled':out_e.strip() or 'unknown'}
 
+# Reúne los estados de los servicios supervisados por el panel.
 def daemon_list():
     names=['wansim.service']
     if DHCP_SERVICE: names.append(DHCP_SERVICE)
@@ -621,6 +689,7 @@ def daemon_list():
         if n and n not in dedup: dedup.append(n)
     return [service_state(n) for n in dedup]
 
+# Lee las concesiones DHCP para mostrar direcciones y clientes.
 def read_dhcp_leases():
     paths=['/var/lib/dhcp/dhcpd.leases','/var/lib/dhcpd/dhcpd.leases','/var/lib/dhcp/dhcpd.leases~']
     text=''
@@ -640,6 +709,7 @@ def read_dhcp_leases():
         leases.append({'ip':ip,'mac':mac.group(1) if mac else '', 'host':host.group(1) if host else '', 'state':state.group(1) if state else ''})
     return leases[-80:]
 
+# Construye el borrador que usa el editor al comenzar.
 def default_prebeta_draft():
     cfg=read_config_file()
     draft={'topology':'bridge' if cfg.get('TOPOLOGY_MODE')=='bridge' else 'nat','l3':{'segment':cfg.get('SEGMENT_PREFIX','10.254'),'links':[]},'bridge':{'pairs':[]},'telegram':{'bots':[{'name':'principal','token':TELEGRAM_TOKEN,'chatId':TELEGRAM_CHAT_ID}]}}
@@ -666,6 +736,7 @@ def default_prebeta_draft():
         draft['bridge']['pairs'].append({'in':'','out':''})
     return draft
 
+# Recupera el borrador guardado o los valores iniciales del editor.
 def load_prebeta_draft():
     try:
         with open(PREBETA_STATE_FILE,'r',encoding='utf-8') as f:
@@ -673,6 +744,7 @@ def load_prebeta_draft():
     except Exception:
         return default_prebeta_draft()
 
+# Oculta las credenciales del borrador antes de devolverlo a la interfaz.
 def sanitize_prebeta_draft(draft):
     safe=json.loads(json.dumps(draft))
     bots=((safe.get('telegram') or {}).get('bots') or [])
@@ -681,6 +753,7 @@ def sanitize_prebeta_draft(draft):
         if bot.get('chatId'): bot['chatId']='__hidden__'
     return safe
 
+# Recupera las credenciales existentes cuando el formulario conserva el marcador oculto.
 def merge_hidden_telegram_secrets(incoming, existing):
     bots=(incoming.get('telegram') or {}).get('bots') or []
     old=(existing.get('telegram') or {}).get('bots') or []
@@ -691,6 +764,7 @@ def merge_hidden_telegram_secrets(incoming, existing):
     incoming['telegram']={'bots':bots}
     return incoming
 
+# Comprueba la contraseña del sistema antes de mostrar datos protegidos.
 def verify_linux_password(password):
     if not password:
         return False
@@ -708,14 +782,17 @@ def verify_linux_password(password):
     return False
 
 @app.route('/prebeta')
+# Sirve la interfaz del editor de topología.
 def prebeta():
     return render_template_string(REACTUI_STAGE_TEMPLATE)
 
 @app.route('/api/prebeta/state')
+# Devuelve el borrador y el estado del host que necesita el editor.
 def prebeta_state():
     return jsonify({'version':'pre-beta-reactui','topology':TOPOLOGY_MODE,'interfaces':list_interfaces(),'controlInterfaces':CONTROL_INTERFACES,'meta':INTERFACE_META,'draft':sanitize_prebeta_draft(load_prebeta_draft()),'daemons':daemon_list(),'leases':read_dhcp_leases()})
 
 @app.route('/api/prebeta/save',methods=['POST'])
+# Guarda el borrador recibido desde el editor.
 def prebeta_save():
     try:
         data=request.get_json(force=True,silent=False)
@@ -726,6 +803,7 @@ def prebeta_save():
         logger.exception('No se pudo guardar prebeta')
         return jsonify({'ok':False,'error':str(e)}),400
 
+# Interpreta los parámetros LAN según el modo de acceso o VLAN.
 def l3_lan_settings(link):
     mode=link.get('lanMode') or 'vlan'
     if mode not in ('vlan','access'):
@@ -739,6 +817,7 @@ def l3_lan_settings(link):
         raise ValueError('Rango VLAN fuera de 1-4094.')
     return mode,count,start,base
 
+# Comprueba los campos y la coherencia de la topología propuesta por ReactUI.
 def validate_reactui_draft(draft):
     errors=[]; warnings=[]; actions=[]
     interfaces={x['name'] for x in list_interfaces()}
@@ -808,11 +887,13 @@ def validate_reactui_draft(draft):
         actions.append('Reiniciar servicios y validar dashboard, DHCP, NAT/bridge y Telegram.')
     return {'ok':not errors,'errors':errors,'warnings':warnings,'actions':actions}
 
+# Escribe el borrador del editor en su archivo persistente.
 def write_prebeta_draft(draft):
     os.makedirs(os.path.dirname(PREBETA_STATE_FILE),exist_ok=True)
     with open(PREBETA_STATE_FILE,'w',encoding='utf-8') as f:
         json.dump(draft,f,ensure_ascii=False,indent=2)
 
+# Calcula los parámetros efectivos de un enlace L3 para aplicar el borrador.
 def normalize_l3_link(idx, link, segment):
     lan_mode,vlans,start,base=l3_lan_settings(link)
     mode=(link.get('wanMode') or 'dhcp').lower()
@@ -830,6 +911,7 @@ def normalize_l3_link(idx, link, segment):
         'mode':mode,'cidr':cidr,'gateway':gateway,'lan_mode':lan_mode
     }
 
+# Consulta la dirección IPv4 asignada a la interfaz.
 def runtime_iface_ip(iface):
     ok,out=run_shell(f"ip -o -4 addr show dev {q(iface)} scope global",timeout=5)
     if not ok:
@@ -840,6 +922,7 @@ def runtime_iface_ip(iface):
             return parts[3].split('/')[0]
     return 'N/D'
 
+# Consulta la dirección pública de salida a través de la interfaz.
 def runtime_iface_public_ip(iface):
     for endpoint in ('https://api.ipify.org','https://ifconfig.me/ip','https://icanhazip.com'):
         ok,out=run_shell(f"curl --interface {q(iface)} -fsS --max-time 5 {q(endpoint)}",timeout=8)
@@ -848,6 +931,7 @@ def runtime_iface_public_ip(iface):
             return value
     return 'N/D'
 
+# Sondea el ancho de banda de la interfaz seleccionada.
 def runtime_iface_bw(iface):
     ok,out=run_shell(f"curl --interface {q(iface)} -LfsS --max-time 8 -o /dev/null -w '%{{speed_download}}' https://speed.cloudflare.com/__down?bytes=3000000",timeout=10)
     try:
@@ -856,6 +940,7 @@ def runtime_iface_bw(iface):
     except Exception:
         return 'N/D'
 
+# Retira los recursos gestionados de la topología anterior antes de aplicar la siguiente.
 def cleanup_runtime_topology(actions):
     for iface in list(CONTROL_INTERFACES):
         if re.match(r'^v\d+_\d+$',iface or ''):
@@ -878,6 +963,7 @@ def cleanup_runtime_topology(actions):
         if re.match(r'^br_wan\d+$',name or '') and os.path.isdir(f'/sys/class/net/{name}/bridge'):
             action_step(actions,f'Eliminar bridge administrado {name}',f'sudo ip link del {q(name)}',critical=False,timeout=10)
 
+# Retira las reglas NAT directas gestionadas por la configuración anterior.
 def remove_direct_nat_rules(actions):
     removed=0
     if isinstance(INTERFACE_META,dict):
@@ -893,6 +979,7 @@ def remove_direct_nat_rules(actions):
                 removed+=1
     actions.append({'ok':True,'label':'Limpiar NAT directo previo','cmd':'iptables -D POSTROUTING ...','output':f'{removed} regla(s) removidas'})
 
+# Prepara las reglas de traducción para las redes LAN y sus salidas WAN.
 def configure_runtime_nat(nat_rules, actions):
     remove_direct_nat_rules(actions)
     action_step(actions,'Crear cadena NAT WAN_SIM', 'sudo iptables -t nat -N WANSIM_POSTROUTING 2>/dev/null || true', critical=False, timeout=5)
@@ -904,6 +991,7 @@ def configure_runtime_nat(nat_rules, actions):
         action_step(actions,f'NAT {subnet} -> {wan}',f'sudo iptables -t nat -A WANSIM_POSTROUTING -o {q(wan)} -s {q(subnet)} -j MASQUERADE',timeout=5)
     action_step(actions,'Persistir reglas iptables',f'sudo iptables-save | sudo tee {q(IPTABLES_SAVE_FILE)} >/dev/null',critical=False,timeout=10)
 
+# Genera las subredes y aplica la configuración del servidor DHCP.
 def configure_runtime_dhcp(dhcp_rows, actions):
     if not dhcp_rows:
         action_step(actions,'Detener DHCP sin redes LAN',f'sudo systemctl stop {q(DHCP_SERVICE)}',critical=False,timeout=12)
@@ -931,6 +1019,7 @@ def configure_runtime_dhcp(dhcp_rows, actions):
     action_step(actions,'Validar DHCP', 'sudo dhcpd -t -cf /etc/dhcp/dhcpd.conf', timeout=12)
     action_step(actions,'Reiniciar DHCP',f'sudo systemctl enable {q(DHCP_SERVICE)} >/dev/null 2>&1; sudo systemctl restart {q(DHCP_SERVICE)}',timeout=20)
 
+# Persiste los datos efectivos de la topología que acaba de aplicarse.
 def write_runtime_config(draft, runtime):
     cfg=read_config_file()
     lines=[]
@@ -986,6 +1075,7 @@ def write_runtime_config(draft, runtime):
     with open(CONFIG_FILE,'w',encoding='utf-8') as f:
         f.write('\n'.join(rendered)+'\n')
 
+# Construye interfaces y redes LAN y configura NAT y DHCP para los enlaces L3.
 def apply_runtime_nat(draft, actions):
     segment=((draft.get('l3') or {}).get('segment') or '10.254').strip()
     links=[normalize_l3_link(i,link,segment) for i,link in enumerate((draft.get('l3') or {}).get('links') or [],1)]
@@ -1033,6 +1123,7 @@ def apply_runtime_nat(draft, actions):
     configure_runtime_nat(nat_rules,actions)
     return {'control':control,'meta':meta,'links':links}
 
+# Crea los puentes y conecta las interfaces indicadas por el borrador.
 def apply_runtime_bridge(draft, actions):
     cleanup_runtime_topology(actions)
     configure_runtime_nat([],actions)
@@ -1052,6 +1143,7 @@ def apply_runtime_bridge(draft, actions):
         pairs.append({'bridge':br,'in':inn,'out':out})
     return {'control':control,'meta':meta,'pairs':pairs}
 
+# Coordina la aplicación de la topología recibida desde ReactUI.
 def apply_reactui_runtime(draft):
     global CONTROL_INTERFACES,VLAN_INTERFACES,INTERFACE_META,TOPOLOGY_MODE
     actions=[]
@@ -1079,6 +1171,7 @@ def apply_reactui_runtime(draft):
     return result
 
 @app.route('/api/reactui/validate',methods=['POST'])
+# Comprueba los campos y la coherencia de la topología propuesta por ReactUI.
 def reactui_validate():
     draft=request.get_json(force=True,silent=True) or {}
     result=validate_reactui_draft(draft)
@@ -1086,6 +1179,7 @@ def reactui_validate():
     return jsonify(result), (200 if result['ok'] else 400)
 
 @app.route('/api/reactui/plan',methods=['POST'])
+# Devuelve la vista previa de los cambios de la topología propuesta.
 def reactui_plan():
     draft=request.get_json(force=True,silent=True) or {}
     result=validate_reactui_draft(draft)
@@ -1094,6 +1188,7 @@ def reactui_plan():
     return jsonify(result), (200 if result['ok'] else 400)
 
 @app.route('/api/reactui/submit',methods=['POST'])
+# Valida y aplica los parámetros enviados por el editor.
 def reactui_submit():
     draft=request.get_json(force=True,silent=True) or {}
     try:
@@ -1104,6 +1199,7 @@ def reactui_submit():
         return jsonify({'ok':False,'applied':False,'message':'Submit ReactUI fallo durante aplicacion runtime.','error':str(e)}),500
 
 @app.route('/api/reactui/netem',methods=['POST'])
+# Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
 def reactui_netem():
     data=request.get_json(force=True,silent=True) or {}
     iface=data.get('iface') or ''
@@ -1115,6 +1211,7 @@ def reactui_netem():
     return jsonify(payload), (200 if ok else 400)
 
 @app.route('/api/prebeta/daemon/restart',methods=['POST'])
+# Solicita desde el panel el reinicio de uno de los servicios admitidos.
 def prebeta_daemon_restart():
     data=request.get_json(force=True,silent=True) or {}
     service=data.get('service','')
@@ -1125,6 +1222,7 @@ def prebeta_daemon_restart():
     return jsonify({'ok':ok,'message':f'Restart enviado a {service}' if ok else out})
 
 @app.route('/api/prebeta/telegram/validate',methods=['POST'])
+# Verifica con Telegram las credenciales del bot configurado.
 def prebeta_telegram_validate():
     data=request.get_json(force=True,silent=True) or {}
     token=(data.get('token') or TELEGRAM_TOKEN or '').strip()
@@ -1154,6 +1252,7 @@ def prebeta_telegram_validate():
         return jsonify({'ok':False,'error':str(e)}),400
 
 @app.route('/api/prebeta/telegram/reveal',methods=['POST'])
+# Verifica la contraseña y devuelve los datos de Telegram solicitados.
 def prebeta_telegram_reveal():
     data=request.get_json(force=True,silent=True) or {}
     if not verify_linux_password(data.get('password') or ''):
@@ -1162,12 +1261,14 @@ def prebeta_telegram_reveal():
     return jsonify({'ok':True,'message':'Credenciales Telegram reveladas para edicion local.','bots':(draft.get('telegram') or {}).get('bots') or []})
 
 @app.route('/')
+# Renderiza las estadísticas de interfaz y los perfiles rápidos de emulación.
 def dashboard():
     s=collect(); chart=json.dumps([{'iface':i,'label':s[i].get('label',i),'stats':s[i]} for i in CONTROL_INTERFACES])
     q=[('100ms',100,0,0),('300ms',300,0,0),('500ms',500,0,0),('J50',0,50,0),('J100',0,100,0),('J200',0,200,0),('Loss1%',0,0,1),('Loss5%',0,0,5),('Loss10%',0,0,10)]
     return render_template_string(TEMPLATE,interfaces=CONTROL_INTERFACES,stats=s,chart=chart,quicks=q)
 
 @app.route('/configure',methods=['POST'])
+# Procesa desde el formulario la aplicación o retirada de la emulación.
 def configure():
     try:
         i=request.form.get('iface') or request.form.get('vlan'); a=request.form.get('action')
@@ -1231,6 +1332,7 @@ import os
 import sys
 from pathlib import Path
 
+# Convierte la variable de entorno JSON al formato que espera el panel.
 def normalize_json_env(name, fallback):
     value = os.environ.get(name, fallback)
     try:

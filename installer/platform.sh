@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Identifica la distribución Linux y su familia de paquetes.
 detect_platform() {
   [[ -r /etc/os-release ]] || die "No existe /etc/os-release; plataforma no soportada."
   # shellcheck disable=SC1091
@@ -17,6 +18,7 @@ detect_platform() {
   log_ok "Plataforma: $WANSIM_DISTRO_ID $WANSIM_DISTRO_VERSION, $WANSIM_ARCH, kernel $WANSIM_KERNEL."
 }
 
+# Comprueba que la distribución y su versión sean compatibles.
 validate_platform() {
   [[ "$WANSIM_ARCH" == "x86_64" || "$WANSIM_ARCH" == "aarch64" ]] || die "Arquitectura no soportada: $WANSIM_ARCH"
   [[ -d /run/systemd/system ]] || die "WAN_SIM 2 requiere systemd como PID 1."
@@ -31,6 +33,7 @@ validate_platform() {
   log_ok "Validación local correcta; entorno: $WANSIM_VIRTUALIZATION."
 }
 
+# Verifica que el intérprete de Python cumpla el requisito de versión.
 validate_python_runtime() {
   command_exists python3 || die "Python 3 no quedó disponible después de instalar las dependencias base."
   local version
@@ -41,6 +44,7 @@ validate_python_runtime() {
   log_ok "Runtime Python $version compatible."
 }
 
+# Comprueba el acceso de red requerido durante la instalación.
 validate_connectivity() {
   [[ "$WANSIM_SKIP_CONNECTIVITY" == "1" ]] && { log_warn "Pruebas de conectividad omitidas."; return; }
   command_exists curl || return 0

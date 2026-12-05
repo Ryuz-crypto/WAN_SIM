@@ -40,6 +40,7 @@ class ApplyOutcome:
 
 
 class ApplyError(RuntimeError):
+    # Conserva las acciones ya aplicadas para que puedan revertirse tras el error.
     def __init__(self, message: str, outcome: ApplyOutcome):
         super().__init__(message)
         self.outcome = outcome
@@ -48,6 +49,7 @@ class ApplyError(RuntimeError):
 class CommandRunner:
     """Runs only argument-vector commands and defaults to a harmless simulation."""
 
+    # Selecciona el modo de ejecución y exige autorización explícita para modificar el host.
     def __init__(self, mode: str | None = None):
         configured = mode or os.getenv("WANSIM_V2_EXECUTION_MODE", "dry-run")
         self.mode = "host" if configured == "host" and os.getenv("WANSIM_V2_ALLOW_HOST_APPLY") == "1" else "dry-run"
@@ -59,6 +61,7 @@ class CommandRunner:
             return [command[0], "-w", "10", *command[1:]]
         return command
 
+    # Ejecuta el comando con plazo máximo o devuelve su resultado simulado.
     def run(self, command: list[str], *, input_data: str | None = None, timeout: int = 25) -> CommandResult:
         if self.mode != "host":
             return CommandResult(True, command, "dry-run")
@@ -80,15 +83,18 @@ class CommandRunner:
 class NetworkAgent:
     """Host-side planner and executor. It never accepts shell strings from API clients."""
 
+    # Asocia el agente con el ejecutor de comandos que usará para consultar y aplicar la red.
     def __init__(self, runner: CommandRunner | None = None):
         self.runner = runner or CommandRunner()
         self.github_updates = GitHubUpdates()
         self._dry_run_captures: dict[str, dict] = {}
 
+    # Devuelve el modo efectivo de ejecución del agente.
     @property
     def execution_mode(self) -> str:
         return self.runner.mode
 
+    # Enumera las interfaces disponibles y su estado.
     def interfaces(self) -> list[dict]:
         links = self.runner.probe(["ip", "-j", "-s", "link", "show"])
         addresses = self.runner.probe(["ip", "-j", "addr", "show"])
@@ -116,6 +122,7 @@ class NetworkAgent:
         except json.JSONDecodeError:
             return []
 
+    # Captura el estado de red que permitirá volver al punto anterior al despliegue.
     def snapshot(self) -> dict:
         captured_at = datetime.now(timezone.utc).isoformat()
         probes = {
@@ -135,6 +142,7 @@ class NetworkAgent:
         dhcp_active = next((service for service in ("isc-dhcp-server", "dhcpd") if self.runner.probe(["systemctl", "is-active", service]).ok), "")
         return {"captured_at": captured_at, "mode": self.runner.mode, "network": network, "iptables": iptables, "forwarding": forwarding, "dhcp_config": dhcp_config, "dhcp_active": dhcp_active}
 
+    # Prepara el plan de cambios para la configuración seleccionada.
     def plan(self, config: TopologyConfig) -> list[CommandAction]:
         actions: list[CommandAction] = []
         if config.topology == Topology.NAT:
@@ -196,6 +204,7 @@ class NetworkAgent:
         actions.append(self._action("verify", "verify", "Verificar interfaces y topología aplicada", ["wansim-agent", "verify"]))
         return actions
 
+    # Aplica las acciones del plan y registra cuáles llegaron a ejecutarse.
     def apply(self, actions: Iterable[CommandAction], config: TopologyConfig | None = None) -> ApplyOutcome:
         results: list[dict] = []
         applied: list[CommandAction] = []
@@ -245,6 +254,7 @@ class NetworkAgent:
                 raise RuntimeError(f"No se pudo retirar el recurso incompatible {name}: {result.output}")
         return results
 
+    # Ejecuta un paso del plan e indica si produjo un cambio que habrá que revertir.
     def _execute_action(self, action: CommandAction, config: TopologyConfig | None) -> tuple[CommandResult, bool]:
         command = action.command
         if command[:3] == ["wansim-agent", "nat", "prepare"]:
@@ -285,10 +295,12 @@ class NetworkAgent:
         except OSError:
             return False
 
+    # Detecta las reglas de iptables que dependen del módulo physdev.
     @staticmethod
     def _uses_physdev(command: list[str]) -> bool:
         return command[:1] == ["iptables"] and "physdev" in command
 
+    # Extrae el nombre del enlace que crea la acción del plan.
     @staticmethod
     def _created_link_name(action: CommandAction) -> str:
         command = action.command
@@ -297,6 +309,7 @@ class NetworkAgent:
         index = command.index("name") + 1
         return command[index] if index < len(command) else ""
 
+    # Comprueba si el enlace existente satisface la definición solicitada.
     def _existing_link_matches(self, command: list[str], name: str) -> bool:
         details = self.runner.probe(["ip", "-d", "-j", "link", "show", name])
         try:
@@ -319,6 +332,7 @@ class NetworkAgent:
         parent_matches = item.get("link") == parent or item.get("link_index") == parent_index
         return kind == "vlan" and actual_id == expected_id and parent_matches
 
+    # Prepara las cadenas de WAN_SIM y los saltos que las conectan con iptables.
     def _prepare_nat(self) -> tuple[CommandResult, bool]:
         command = ["wansim-agent", "nat", "prepare"]
         if self.runner.mode != "host":
@@ -338,6 +352,7 @@ class NetworkAgent:
                 changed = True
         return CommandResult(True, command, "prepared" if changed else "already-present"), changed
 
+    # Genera la configuración DHCP de la topología y la aplica al servicio.
     def _apply_dhcp(self, config: TopologyConfig) -> tuple[CommandResult, bool]:
         command = ["wansim-agent", "dhcp", "apply"]
         if self.runner.mode != "host":
@@ -369,6 +384,7 @@ class NetworkAgent:
                 return CommandResult(True, command, f"configured:{service}"), True
         return CommandResult(False, command, "No se pudo reiniciar isc-dhcp-server ni dhcpd."), True
 
+    # Desactiva el servicio DHCP gestionado por la topología.
     def _disable_dhcp(self) -> tuple[CommandResult, bool]:
         command = ["wansim-agent", "dhcp", "disable"]
         if self.runner.mode != "host":
@@ -382,6 +398,7 @@ class NetworkAgent:
                 changed = True
         return CommandResult(True, command, "stopped" if changed else "already-stopped"), changed
 
+    # Comprueba la topología aplicada y comunica las diferencias con el estado esperado.
     def verify(self, config: TopologyConfig, management: dict | None = None) -> dict:
         if self.runner.mode == "dry-run":
             return {"ok": True, "mode": "dry-run", "message": "Plan validado; no se modificó el host."}
@@ -588,6 +605,7 @@ class NetworkAgent:
             "issues": issues,
         }
 
+    # Verifica que siga disponible la ruta utilizada para administrar el host.
     def verify_management_path(self, management: dict) -> dict:
         original = set(management.get("protected_interfaces") or management.get("interfaces", []))
         target = str(management.get("target") or "")
@@ -603,6 +621,7 @@ class NetworkAgent:
             "errors": [f"La ruta de administración hacia {target} dejó de usar {', '.join(sorted(original))}."],
         }
 
+    # Identifica la ruta y la interfaz utilizadas para llegar al cliente de administración.
     def _management_path(self, client_ip: str | None = None) -> dict:
         target = client_ip or "1.1.1.1"
         route = self.runner.probe(["ip", "-j", "route", "get", target])
@@ -627,10 +646,12 @@ class NetworkAgent:
         gateways = sorted({str(item.get("gateway")) for item in routes if item.get("gateway")})
         return {"target": target, "client_ip": client_ip or "", "interfaces": interfaces, "gateways": gateways}
 
+    # Agrupa la gravedad, el diagnóstico y las interfaces afectadas por una incidencia.
     @staticmethod
     def _issue(severity: str, code: str, title: str, detail: str, interfaces: list[str]) -> dict:
         return {"severity": severity, "code": code, "title": title, "detail": detail, "interfaces": interfaces}
 
+    # Consulta el estado de los servicios supervisados por el agente.
     def service_statuses(self) -> list[dict]:
         services = (
             "docker.service", "wansim-agent.service", "wansim-control-plane.service", "wansim.service",
@@ -647,6 +668,7 @@ class NetworkAgent:
             })
         return output
 
+    # Lee las concesiones DHCP para mostrar direcciones y clientes.
     def dhcp_leases(self) -> list[dict]:
         for path in (Path("/var/lib/dhcp/dhcpd.leases"), Path("/var/lib/dhcpd/dhcpd.leases")):
             try:
@@ -657,12 +679,14 @@ class NetworkAgent:
         leases = []
         for match in re.finditer(r"lease\s+([0-9.]+)\s+\{(.*?)\}", content, re.DOTALL):
             body = match.group(2)
+            # Extrae el primer grupo de la concesión DHCP o devuelve texto vacío.
             def group(pattern: str) -> str:
                 value = re.search(pattern, body)
                 return value.group(1) if value else ""
             leases.append({"ip": match.group(1), "mac": group(r"hardware\s+ethernet\s+([^;]+);"), "host": group(r'client-hostname\s+"([^\"]+)"'), "state": group(r"binding\s+state\s+([^;]+);")})
         return leases[-100:]
 
+    # Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
     def apply_netem(self, interface: str, delay_ms: float, jitter_ms: float, loss_percent: float) -> dict:
         if self.runner.mode == "host" and interface not in {item["name"] for item in self.interfaces()}:
             return {"ok": False, "error": f"Interfaz no encontrada: {interface}"}
@@ -679,11 +703,13 @@ class NetworkAgent:
             result = self.runner.run(command)
         return {"ok": result.ok, "mode": self.runner.mode, "command": result.command, "output": result.output}
 
+    # Lee de tc los parámetros de emulación activos en una interfaz.
     def netem_status(self, interface: str) -> dict:
         result = self.runner.probe(["tc", "qdisc", "show", "dev", interface])
         output = result.output if result.ok else ""
         active = " netem " in f" {output} "
 
+        # Extrae un valor numérico de la salida de tc y usa cero si falta el campo.
         def value(pattern: str) -> float:
             match = re.search(pattern, output)
             return float(match.group(1)) if match else 0.0
@@ -697,6 +723,7 @@ class NetworkAgent:
             "raw": output if active else "",
         }
 
+    # Consulta la configuración y el estado de HTTPS.
     def tls_status(self) -> dict:
         root = Path(os.getenv("WANSIM_TLS_DIR", "/etc/wansim/certs"))
         tls_mode = os.getenv("WANSIM_HTTPS_MODE", "off")
@@ -725,6 +752,7 @@ class NetworkAgent:
                 fields[{"notAfter": "expires_at"}.get(key_name.strip(), key_name.strip().lower())] = value.strip()
         return fields
 
+    # Decodifica el archivo TLS recibido en base64 para que pueda validarse.
     @staticmethod
     def _decode_tls(value: str, label: str) -> bytes:
         try:
@@ -735,6 +763,7 @@ class NetworkAgent:
             raise ValueError(f"{label} está vacío o excede 3 MB.")
         return decoded
 
+    # Actualiza una variable dentro del archivo de entorno.
     @staticmethod
     def _set_env_value(path: Path, key: str, value: str) -> None:
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -753,6 +782,7 @@ class NetworkAgent:
         os.chmod(temporary, 0o640)
         os.replace(temporary, path)
 
+    # Valida e instala el material TLS que usará el servicio HTTPS.
     def install_tls(self, payload: dict) -> dict:
         if payload.get("confirmation") != "INSTALAR CERTIFICADO":
             return {"ok": False, "error": "La confirmación TLS no coincide."}
@@ -851,6 +881,7 @@ class NetworkAgent:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
+    # Aplica la operación solicitada a la interfaz indicada.
     def interface_action(self, interface: str, action: str) -> dict:
         items = {item["name"]: item for item in self.interfaces()}
         if interface not in items:
@@ -869,6 +900,7 @@ class NetworkAgent:
                 return {"ok": False, "mode": self.runner.mode, "results": results, "error": result.output}
         return {"ok": True, "mode": self.runner.mode, "results": results}
 
+    # Descompone la etiqueta en versión, canal y número de serie para ordenar publicaciones.
     @staticmethod
     def _release_key(tag: str) -> tuple[int, int, int, int, int]:
         if not re.fullmatch(RELEASE_PATTERN, tag):
@@ -879,6 +911,7 @@ class NetworkAgent:
         rank = {"stable": 4, "": 3, "rc": 2, "prestable": 1, "beta": 1}[channel_name]
         return (major, minor, patch, rank, int(serial or 0))
 
+    # Consulta la versión instalada y las publicaciones disponibles.
     def release_status(self) -> dict:
         current = __version__
         try:
@@ -904,6 +937,7 @@ class NetworkAgent:
             "releases": tags[:20],
         }
 
+    # Programa la instalación de la versión solicitada.
     def schedule_update(self, version: str) -> dict:
         if not re.fullmatch(RELEASE_PATTERN, version):
             return {"ok": False, "error": "Etiqueta de versión no permitida."}
@@ -919,9 +953,11 @@ class NetworkAgent:
         ])
         return {"ok": result.ok, "mode": self.runner.mode, "unit": unit, "version": version, "output": result.output}
 
+    # Consulta si hay una credencial de GitHub configurada para las actualizaciones.
     def github_token_status(self) -> dict:
         return {"configured": self.github_updates.configured()}
 
+    # Guarda o retira la credencial utilizada para consultar el repositorio.
     def configure_github_token(self, token: str | None) -> dict:
         try:
             if token is None:
@@ -932,6 +968,7 @@ class NetworkAgent:
             return {"ok": False, "error": str(error)}
         return {"ok": True, **self.github_token_status()}
 
+    # Solicita el reinicio del servicio seleccionado.
     def restart_service(self, service: str) -> dict:
         allowed = {
             "wansim.service", "wansim-l2-persist.service", "wansim-agent.service",
@@ -943,6 +980,7 @@ class NetworkAgent:
         result = self.runner.run(command)
         return {"ok": result.ok, "mode": self.runner.mode, "command": result.command, "output": result.output}
 
+    # Reúne los indicadores de red y servicios que muestra el panel de operaciones.
     def overview(self) -> dict:
         interfaces = self.interfaces()
         for item in interfaces:
@@ -954,6 +992,7 @@ class NetworkAgent:
             "leases": self.dhcp_leases(),
         }
 
+    # Inicia una captura de tráfico con los límites y filtros solicitados.
     def start_capture(self, payload: dict) -> dict:
         interface = str(payload["interface"])
         if interface not in {item["name"] for item in self.interfaces()}:
@@ -992,6 +1031,7 @@ class NetworkAgent:
         self._purge_expired_captures()
         return {"ok": True, **metadata, "status": "running", "size": 0}
 
+    # Enumera las capturas de tráfico disponibles.
     def list_captures(self) -> list[dict]:
         if self.runner.mode != "host":
             return sorted(self._dry_run_captures.values(), key=lambda item: item["created_at"], reverse=True)
@@ -1012,6 +1052,7 @@ class NetworkAgent:
                 continue
         return output
 
+    # Detiene la captura identificada y conserva su archivo.
     def stop_capture(self, capture_id: str) -> dict:
         item = self._capture_by_id(capture_id)
         if not item:
@@ -1022,6 +1063,7 @@ class NetworkAgent:
         result = self.runner.run(["systemctl", "stop", item["unit"]])
         return {"ok": result.ok, "id": capture_id, "status": "completed", "output": result.output}
 
+    # Elimina la captura seleccionada y sus datos asociados.
     def delete_capture(self, capture_id: str) -> dict:
         item = self._capture_by_id(capture_id)
         if not item:
@@ -1038,6 +1080,7 @@ class NetworkAgent:
             return {"ok": False, "error": str(error)}
         return {"ok": True, "id": capture_id}
 
+    # Recupera el archivo de captura para descargarlo.
     def capture_content(self, capture_id: str) -> tuple[str, bytes]:
         item = self._capture_by_id(capture_id)
         if not item:
@@ -1047,6 +1090,7 @@ class NetworkAgent:
             raise FileNotFoundError("La captura todavía no contiene paquetes.")
         return path.name, path.read_bytes()
 
+    # Traduce el filtro estructurado de la petición a argumentos de tcpdump.
     @staticmethod
     def _capture_filter(payload: dict) -> list[str]:
         mode = payload.get("filter_mode", "raw")
@@ -1060,10 +1104,12 @@ class NetworkAgent:
             return [str(payload["protocol"])]
         return []
 
+    # Resuelve el directorio donde se almacenan las capturas.
     @staticmethod
     def _capture_root() -> Path:
         return Path(os.getenv("WANSIM_PCAP_DIR", "/var/lib/wansim/captures"))
 
+    # Busca los metadatos de una captura por su identificador.
     def _capture_by_id(self, capture_id: str) -> dict | None:
         if not re.fullmatch(r"pcap-[0-9TZ]{16}-[a-f0-9]{8}", capture_id):
             return None
@@ -1075,6 +1121,7 @@ class NetworkAgent:
         except (OSError, ValueError):
             return None
 
+    # Retira las capturas que han superado el período de conservación.
     def _purge_expired_captures(self) -> None:
         root = self._capture_root()
         cutoff = datetime.now(timezone.utc) - timedelta(days=7)
@@ -1094,14 +1141,23 @@ class NetworkAgent:
             except (OSError, ValueError, KeyError):
                 continue
 
+    # Enumera los respaldos del host con su tamaño, fecha e integridad.
     def backup_catalog(self) -> list[dict]:
         root = Path(os.getenv("WANSIM_BACKUP_DIR", "/var/backups/wansim"))
         output = []
+        archives = []
         try:
-            archives = sorted(root.glob("wansim-*.tar.gz"), key=lambda item: item.stat().st_mtime, reverse=True)
+            for archive in root.glob("wansim-*.tar.gz"):
+                try:
+                    metadata = archive.stat()
+                except OSError:
+                    # La rotación puede retirar un archivo entre glob y stat.
+                    continue
+                archives.append((metadata.st_mtime, archive, metadata.st_size))
         except OSError:
             return []
-        for archive in archives[:50]:
+        for modified, archive, size in sorted(archives, reverse=True)[:50]:
+            created_at = datetime.fromtimestamp(modified, timezone.utc).isoformat()
             checksum_file = Path(f"{archive}.sha256")
             try:
                 expected = checksum_file.read_text(encoding="utf-8").split()[0]
@@ -1110,13 +1166,12 @@ class NetworkAgent:
                     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                         digest.update(chunk)
                 integrity = digest.hexdigest() == expected
-                size = archive.stat().st_size
-                created_at = datetime.fromtimestamp(archive.stat().st_mtime, timezone.utc).isoformat()
-            except (OSError, IndexError):
-                expected, integrity, size, created_at = "", False, 0, ""
+            except (OSError, IndexError, UnicodeDecodeError):
+                expected, integrity = "", False
             output.append({"name": archive.name, "size": size, "created_at": created_at, "checksum": expected, "integrity": integrity})
         return output
 
+    # Verifica el respaldo elegido y programa su restauración mediante systemd.
     def schedule_backup_restore(self, name: str) -> dict:
         if not re.fullmatch(r"wansim-[A-Za-z0-9._~-]+\.tar\.gz", name):
             return {"ok": False, "error": "Nombre de respaldo no permitido."}
@@ -1133,6 +1188,7 @@ class NetworkAgent:
         ])
         return {"ok": result.ok, "mode": self.runner.mode, "unit": unit, "output": result.output, "backup": name}
 
+    # Revierte el despliegue al estado guardado antes de aplicarlo.
     def rollback(self, actions: Iterable[CommandAction], snapshot: dict, restore_actions: Iterable[CommandAction] | None = None) -> list[dict]:
         results: list[dict] = []
         applied = list(actions)
@@ -1183,6 +1239,7 @@ class NetworkAgent:
             results.append({"id": f"iptables-verify:{chain}", "ok": absent, "output": "absent" if absent else current.output})
         return results
 
+    # Reconstruye direcciones, enlaces y rutas gestionados a partir del snapshot.
     def _restore_network_state(self, snapshot: dict, actions: list[CommandAction]) -> list[dict]:
         results: list[dict] = []
         managed = self._managed_interfaces(actions)
@@ -1221,6 +1278,7 @@ class NetworkAgent:
                 results.append({"id": f"route-restore:{key}", "ok": result.ok, "output": result.output})
         return results
 
+    # Recupera la configuración y el estado previos del servicio DHCP.
     def _restore_dhcp(self, snapshot: dict) -> list[dict]:
         state = snapshot.get("dhcp_config") or {}
         path = "/etc/dhcp/dhcpd.conf"
@@ -1240,6 +1298,7 @@ class NetworkAgent:
                 self.runner.run(["systemctl", "stop", service])
         return results
 
+    # Agrupa las direcciones IPv4 por nombre de interfaz.
     @staticmethod
     def _ipv4_map(items: list[dict]) -> dict[str, set[str]]:
         return {
@@ -1251,6 +1310,7 @@ class NetworkAgent:
             for item in items
         }
 
+    # Extrae del plan las interfaces a considerar durante la recuperación.
     @staticmethod
     def _managed_interfaces(actions: list[CommandAction]) -> set[str]:
         interfaces: set[str] = set()
@@ -1266,10 +1326,12 @@ class NetworkAgent:
                     interfaces.add(command[command.index("name") + 1])
         return interfaces
 
+    # Calcula una representación comparable de la ruta.
     @staticmethod
     def _route_key(route: dict) -> str:
         return "|".join(str(route.get(field, "")) for field in ("dst", "gateway", "dev", "metric", "table"))
 
+    # Convierte una ruta del snapshot en argumentos para ip route.
     @staticmethod
     def _route_command(operation: str, route: dict) -> list[str]:
         command = ["ip", "route", operation, str(route.get("dst", "default"))]
@@ -1283,6 +1345,7 @@ class NetworkAgent:
             command.extend(["table", str(route["table"])])
         return command
 
+    # Construye un paso del plan con su comando y su operación de reversión.
     @staticmethod
     def _action(action_id: str, phase: str, description: str, command: list[str], undo: list[str] | None = None) -> CommandAction:
         return CommandAction(id=action_id, phase=phase, description=description, command=command, undo=undo)

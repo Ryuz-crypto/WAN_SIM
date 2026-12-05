@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pasos del flujo principal de V1, en el mismo orden que la versión monolítica.
 
+# Comprueba los requisitos del sistema antes de iniciar la configuración.
 flow_preflight() {
 # SECCIÓN 2: Verificaciones Iniciales y Banner
 # -----------------------------------------------
@@ -176,6 +177,7 @@ fi
 
 }
 
+# Recoge las interfaces, la topología y las opciones elegidas por el operador.
 flow_interactive_config() {
 # SECCIÓN 4: Configuración Interactiva
 # ------------------------------------
@@ -421,6 +423,7 @@ ensure_telegram_runtime
 
 }
 
+# Aplica al host la topología de red seleccionada.
 flow_apply_network() {
 # Configurar VLANs, NAT, DHCP o puente según la topología seleccionada
 if [ "$TOPOLOGY_MODE" = "nat" ]; then
@@ -682,6 +685,7 @@ fi
 PYTHON_INTERFACE_META=${PYTHON_INTERFACE_META:-{}}
 }
 
+# Guarda los parámetros necesarios para recuperar la topología.
 flow_save_state() {
 # Establecer bandera de Telegram habilitado
 if [ -n "$TELEGRAM_TOKEN" ]; then
@@ -700,6 +704,7 @@ fi
     configure_boot_persistence
 }
 
+# Verifica el estado de ejecución después de aplicar la red.
 flow_runtime_checks() {
 # SECCIÓN 6.1A: Liberación de Puerto y Verificación de Dependencias
 # ----------------------------------------------------------------
@@ -752,10 +757,12 @@ log_message "INFO" "Generando script Python para el Dashboard Flask..."
 
 }
 
+# Prepara el panel para administrar la simulación desde el navegador.
 flow_dashboard() {
     generate_dashboard
 }
 
+# Completa la puesta en marcha y muestra el resultado al operador.
 flow_finalize() {
 # Liberar el puerto del dashboard
 log_message "INFO" "Liberando puerto $DASHBOARD_PORT..."

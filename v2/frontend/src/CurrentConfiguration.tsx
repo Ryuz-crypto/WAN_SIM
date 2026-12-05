@@ -3,6 +3,7 @@ import type { Configuration } from './types'
 
 type Props = { configurations: Configuration[]; onEdit: (configuration: Configuration) => void }
 
+// Resume los enlaces o puentes de una configuración guardada.
 function summary(item: Configuration) {
   if (item.config.topology === 'bridge') {
     return (item.config.bridge?.pairs ?? []).map((pair, index) => `Bridge ${index + 1}: ${pair.input} ↔ ${pair.output}`)
@@ -14,6 +15,7 @@ function summary(item: Configuration) {
   })
 }
 
+// Muestra la configuración guardada y permite abrirla para editarla.
 export function CurrentConfiguration({ configurations, onEdit }: Props) {
   const active = configurations.find(item => item.state === 'ACTIVE')
   return <section className="workspace">

@@ -17,6 +17,7 @@ SPEC.loader.exec_module(MIGRATION)
 
 
 class InstallerMigrationTests(unittest.TestCase):
+    # Ejecuta una migración y verifica el respaldo y la versión registrados.
     def test_migration_keeps_backup_and_records_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "state.db"

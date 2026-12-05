@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 
+# Solicita un valor interactivo y ofrece el predeterminado.
 prompt_value() {
   local label="$1" current="$2" answer
   read -r -p "$label [$current]: " answer </dev/tty || true
   printf '%s' "${answer:-$current}"
 }
 
+# Lee una respuesta afirmativa o negativa del operador.
 prompt_yes_no() {
   local label="$1" default="${2:-n}" answer
   read -r -p "$label (s/n) [$default]: " answer </dev/tty || true
@@ -13,6 +15,7 @@ prompt_yes_no() {
   [[ "${answer,,}" == "s" || "${answer,,}" == "si" || "${answer,,}" == "sí" ]]
 }
 
+# Presenta las opciones elegidas antes de ejecutar la instalación.
 print_configuration_summary() {
   cat <<EOF
 
@@ -28,6 +31,7 @@ Resumen del instalador WAN_SIM 2
 EOF
 }
 
+# Recoge los parámetros de instalación mediante preguntas interactivas.
 run_install_wizard() {
   local host_default=n
   case "$WANSIM_INSTALL_MODE" in install|update|repair) ;; *) return 0 ;; esac

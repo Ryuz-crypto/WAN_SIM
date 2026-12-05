@@ -23,12 +23,15 @@ class GitHubUpdateError(RuntimeError):
 
 
 class GitHubUpdates:
+    # Selecciona la ubicación de la credencial de GitHub.
     def __init__(self, token_path: Path = TOKEN_PATH):
         self.token_path = token_path
 
+    # Indica si existe el archivo de credenciales para las actualizaciones.
     def configured(self) -> bool:
         return self.token_path.is_file()
 
+    # Lee el token guardado o devuelve texto vacío cuando aún no se ha configurado.
     def _read_token(self) -> str:
         try:
             return self.token_path.read_text(encoding="ascii").strip()
@@ -37,6 +40,7 @@ class GitHubUpdates:
         except (OSError, ValueError):
             raise GitHubUpdateError("No se pudo leer el token de GitHub.") from None
 
+    # Valida y guarda la credencial de actualización.
     def set_token(self, token: object) -> None:
         if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{8,512}", token):
             raise GitHubUpdateError("El formato del token de GitHub no es válido.")
@@ -56,15 +60,18 @@ class GitHubUpdates:
                     pending.unlink(missing_ok=True)
             raise GitHubUpdateError("No se pudo guardar el token de GitHub.") from None
 
+    # Retira la credencial de actualización almacenada.
     def clear_token(self) -> None:
         try:
             self.token_path.unlink(missing_ok=True)
         except OSError:
             raise GitHubUpdateError("No se pudo eliminar el token de GitHub.") from None
 
+    # Consulta las etiquetas de versión del repositorio.
     def tags(self) -> str:
         return self._git(["ls-remote", "--tags", "--refs", REPO_URL], token=self._read_token())
 
+    # Descarga la revisión solicitada al directorio de destino.
     def download(self, release: str, destination: Path) -> None:
         if not re.fullmatch(RELEASE_PATTERN, release):
             raise GitHubUpdateError("Etiqueta de versión no permitida.")
@@ -76,6 +83,7 @@ class GitHubUpdates:
         )
         self._git(["-C", str(destination), "checkout", "--quiet", "--detach", f"{ref}^{{commit}}"])
 
+    # Ejecuta Git con las credenciales y opciones del actualizador.
     @staticmethod
     def _git(args: list[str], *, token: str = "", timeout: int = 25) -> str:
         env = {key: value for key, value in os.environ.items()
@@ -104,6 +112,7 @@ class GitHubUpdates:
         return result.stdout
 
 
+# Despacha los subcomandos de credenciales y acceso al repositorio de actualizaciones.
 def main() -> int:
     parser = argparse.ArgumentParser(description="Acceso al repositorio oficial de WAN_SIM.")
     commands = parser.add_subparsers(dest="command", required=True)

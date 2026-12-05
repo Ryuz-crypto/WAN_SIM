@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unidades systemd del dashboard V1.
 
+# Instala la unidad de systemd que ejecuta el panel.
 install_dashboard_service() {
 # Configurar servicio systemd
 log_message "DEBUG" "Configurando servicio systemd..."
@@ -58,6 +59,7 @@ fi
 log_message "OK" "wansim.service configurado y iniciado."
 }
 
+# Comprueba que el servicio del panel haya arrancado.
 verify_dashboard_running() {
 # Verificar despliegue del servidor Flask
 log_message "INFO" "Verificando despliegue de Flask..."

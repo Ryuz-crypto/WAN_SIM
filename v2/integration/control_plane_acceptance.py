@@ -16,6 +16,7 @@ CONTEXT.check_hostname = False
 CONTEXT.verify_mode = ssl.CERT_NONE
 
 
+# Envía la petición de aceptación al plano de control y comprueba su respuesta.
 def call(path: str, method: str = "GET", payload: dict | None = None, headers: dict | None = None, expected: int = 200) -> dict:
     request = urllib.request.Request(
         f"{BASE_URL}{path}", method=method,

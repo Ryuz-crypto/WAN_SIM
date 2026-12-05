@@ -6,6 +6,7 @@ import type { NetworkInterface, Overview } from './types'
 type Props = { overview: Overview | null; onOverview: (value: Overview) => void; onNotice: (message: string) => void }
 type Samples = Record<string, number[]>
 
+// Extrae los nombres de interfaz previstos por la topología.
 function designedInterfaces(overview: Overview | null) {
   const config = overview?.active_configuration?.config
   if (!config) return []
@@ -13,6 +14,7 @@ function designedInterfaces(overview: Overview | null) {
   return (config.l3?.links ?? []).flatMap(link => [link.lan, link.wan]).filter(Boolean)
 }
 
+// Selecciona las interfaces de interés para la visualización inicial.
 function preferredInterfaces(overview: Overview | null) {
   const interfaces = overview?.interfaces ?? []
   const designed = designedInterfaces(overview)
@@ -20,6 +22,7 @@ function preferredInterfaces(overview: Overview | null) {
   return selected.length ? selected : interfaces.map(item => item.name)
 }
 
+// Muestrea el estado del host y muestra el tráfico de las interfaces elegidas.
 export function LiveVisualization({ overview, onOverview, onNotice }: Props) {
   const [history, setHistory] = useState<Samples>({})
   const [visibleNames, setVisibleNames] = useState<string[]>([])
@@ -28,6 +31,7 @@ export function LiveVisualization({ overview, onOverview, onNotice }: Props) {
   const designKey = `${overview?.active_configuration?.id ?? 'none'}:${interfaces.map(item => item.name).join(',')}`
   useEffect(() => {
     let active = true
+    // Consulta el estado actual y añade las mediciones al historial de tráfico.
     const sample = async () => {
       try {
         const next = await api.overview()
@@ -48,6 +52,7 @@ export function LiveVisualization({ overview, onOverview, onNotice }: Props) {
   const affected = useMemo(() => interfaces.filter(item => item.netem?.active), [interfaces])
   const aggregate = visible.reduce((total, item) => total + (item.total_mbps ?? 0), 0)
   const preferred = preferredInterfaces(overview)
+  // Incluye o retira la interfaz de la lista visible.
   const toggleInterface = (name: string) => setVisibleNames(current => current.includes(name) ? current.filter(value => value !== name) : [...current, name])
   return <section className="workspace realtime-layout">
     <section className="metric-strip"><div><span>Actualización</span><strong><Radio size={16} />2 s</strong></div><div><span>Tráfico en foco</span><strong>{aggregate.toFixed(2)} Mbps</strong></div><div><span>Enlaces degradados</span><strong>{affected.length}</strong></div><div><span>Interfaces visibles</span><strong>{visible.length}</strong></div></section>
@@ -57,6 +62,7 @@ export function LiveVisualization({ overview, onOverview, onNotice }: Props) {
   </section>
 }
 
+// Renderiza los indicadores y el historial de muestras de una interfaz.
 function InterfaceTelemetry({ item, samples }: { item: NetworkInterface; samples: number[] }) {
   const maximum = Math.max(1, ...samples)
   const chart = [...Array(Math.max(0, 30 - samples.length)).fill(0), ...samples]

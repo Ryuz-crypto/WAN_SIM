@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Crea o reutiliza el usuario y el grupo que ejecutan WAN_SIM.
 ensure_service_identity() {
   getent group "$WANSIM_SERVICE_GROUP" >/dev/null || groupadd --system "$WANSIM_SERVICE_GROUP"
   if ! id "$WANSIM_SERVICE_USER" >/dev/null 2>&1; then
@@ -7,12 +8,14 @@ ensure_service_identity() {
   fi
 }
 
+# Recupera valores de la configuración instalada para conservarlos al actualizar.
 read_existing_env() {
   local name="$1" file="$WANSIM_ETC_DIR/wansim.env"
   [[ -r "$file" ]] || return 0
   sed -n "s/^${name}=\"\(.*\)\"$/\1/p" "$file" | tail -n 1
 }
 
+# Genera una clave Fernet para cifrar los secretos persistentes.
 generate_fernet_key() {
   python3 - <<'PY'
 import base64, os
@@ -20,6 +23,7 @@ print(base64.urlsafe_b64encode(os.urandom(32)).decode())
 PY
 }
 
+# Obtiene el nombre del host utilizado por la instalación.
 system_hostname() {
   local name=""
   if command_exists hostname; then
@@ -29,6 +33,7 @@ system_hostname() {
   printf '%s\n' "${name:-wansim.local}"
 }
 
+# Convierte los certificados y las claves al formato que consume el servicio.
 normalize_tls_material() {
   local cert_dir="$WANSIM_ETC_DIR/certs"
   [[ "$WANSIM_HTTPS_MODE" == "off" ]] && return 0
@@ -76,6 +81,7 @@ normalize_tls_material() {
   chmod 0640 "$cert_dir/fullchain.pem" "$cert_dir/privkey.pem"
 }
 
+# Prepara directorios de estado, permisos y credenciales del servicio.
 prepare_security_and_state() {
   ensure_service_identity
   install -d -m 0750 -o root -g "$WANSIM_SERVICE_GROUP" "$WANSIM_ETC_DIR" "$WANSIM_ETC_DIR/certs"

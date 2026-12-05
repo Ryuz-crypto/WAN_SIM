@@ -16,6 +16,7 @@ WANSIM=/usr/local/bin/wansim
 install -d -m 0755 "$REPORT_DIR"
 exec > >(tee "$REPORT") 2>&1
 
+# Identifica la fase del ciclo de instalación en la salida de la prueba.
 phase() { printf '\n=== %s ===\n' "$1"; }
 
 if [[ -f /.dockerenv ]]; then

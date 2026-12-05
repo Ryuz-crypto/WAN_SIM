@@ -5,6 +5,7 @@ import type { AuditEvent, Deployment } from './types'
 
 type Props = { deployments: Deployment[]; canOperate: boolean; busy: boolean; onRollback: (id: string) => void; onNotice: (message: string) => void }
 
+// Convierte un evento de auditoría en una descripción para el operador.
 function humanEvent(event: AuditEvent) {
   const detail = event.detail
   const messages: Record<string, string> = {
@@ -31,6 +32,7 @@ function humanEvent(event: AuditEvent) {
   return messages[event.action] ?? event.action.replaceAll('.', ' ')
 }
 
+// Muestra despliegues y eventos de auditoría con las acciones de reversión permitidas.
 export function AuditPanel({ deployments, canOperate, busy, onRollback, onNotice }: Props) {
   const [events, setEvents] = useState<AuditEvent[]>([])
   useEffect(() => { void api.auditEvents().then(setEvents).catch(error => onNotice(error instanceof Error ? error.message : 'No se pudo cargar la auditoría.')) }, [])

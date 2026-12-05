@@ -4,6 +4,7 @@
 
 # SECCIÓN 5.1: Persistencia de Bridges L2 y estado Netem
 # ------------------------------------------------------
+# Instala los mecanismos que reaplican la configuración al arrancar.
 configure_boot_persistence() {
     local bridge_pairs_csv=""
     if [ "${TOPOLOGY_MODE:-nat}" = "bridge" ]; then
@@ -126,6 +127,7 @@ try:
 except Exception:
     data={}
 
+# Formatea el número para utilizarlo en los parámetros de tc.
 def num(v):
     try:
         f=float(v)

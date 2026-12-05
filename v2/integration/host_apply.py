@@ -18,27 +18,33 @@ from wansim_v2.service import DeploymentService
 INTERFACES = ("wswan1", "wslan1", "wswan2", "wslan2")
 
 
+# Ejecuta la orden de integración en silencio y, si se solicita, comprueba su código de salida.
 def command(*args: str, check: bool = True) -> None:
     subprocess.run(args, check=check, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+# Comprueba si el enlace de red existe en el host de prueba.
 def exists(name: str) -> bool:
     return subprocess.run(("ip", "link", "show", name), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+# Indica si el comando de comprobación termina correctamente.
 def succeeds(*args: str) -> bool:
     return subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+# Comprueba que la cadena de iptables exista en la tabla indicada.
 def chain_exists(table: str, chain: str) -> bool:
     state = subprocess.run(("iptables-save", "-t", table), text=True, capture_output=True)
     return state.returncode == 0 and any(line.startswith(f":{chain} ") for line in state.stdout.splitlines())
 
 
+# Obtiene la salida del comando de verificación.
 def output(*args: str) -> str:
     return subprocess.run(args, check=True, text=True, capture_output=True).stdout.strip()
 
 
+# Comprueba si la dirección esperada está asignada a la interfaz.
 def has_address(interface: str, cidr: str) -> bool:
     probe = subprocess.run(("ip", "-j", "address", "show", "dev", interface), text=True, capture_output=True)
     if probe.returncode != 0:
@@ -53,6 +59,7 @@ def has_address(interface: str, cidr: str) -> bool:
     )
 
 
+# Lee la identificación del sistema utilizada en el informe de la matriz.
 def os_release() -> dict[str, str]:
     values: dict[str, str] = {}
     for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
@@ -62,6 +69,7 @@ def os_release() -> dict[str, str]:
     return values
 
 
+# Guarda el resultado de la ejecución de integración.
 def write_report(report: dict) -> None:
     target = os.getenv("WANSIM_INTEGRATION_REPORT")
     if not target:
@@ -71,6 +79,7 @@ def write_report(report: dict) -> None:
     path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+# Libera los recursos de red creados para la topología.
 def cleanup() -> None:
     for name in INTERFACES:
         command("ip", "link", "del", name, check=False)
@@ -83,6 +92,7 @@ def cleanup() -> None:
         command("iptables", "-t", table, "-X", chain, check=False)
 
 
+# Ejecuta las verificaciones de aplicación y recuperación en el host de prueba.
 def main() -> None:
     if os.geteuid() != 0:
         raise SystemExit("Esta prueba debe ejecutarse como root dentro de una VM descartable.")

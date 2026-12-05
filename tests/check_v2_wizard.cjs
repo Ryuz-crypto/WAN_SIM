@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 
 const dist = path.join(__dirname, '..', 'v2', 'frontend', 'dist');
 
+// Recorre el asistente y verifica el plan enviado desde el navegador.
 async function main() {
   const browser = await chromium.launch({ headless: true });
   try {

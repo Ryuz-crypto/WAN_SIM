@@ -34,11 +34,13 @@ def storage_mount_info(path: Path, mounts_text: str | None = None) -> dict | Non
 class OperationsService:
     """Shared operational boundary for ReactUI, FastAPI and Telegram."""
 
+    # Conserva las dependencias que utilizará el servicio para atender las operaciones.
     def __init__(self, repository: ConfigRepository, agent: NetworkAgent):
         self.repository = repository
         self.agent = agent
         self._traffic_sample: dict[str, tuple[float, int, int]] = {}
 
+    # Reúne los indicadores de red y servicios que muestra el panel de operaciones.
     def overview(self) -> dict:
         agent_overview = self.agent.overview()
         sampled_at = time.monotonic()
@@ -59,45 +61,59 @@ class OperationsService:
             "deployments": self.repository.list_deployments(20),
         }
 
+    # Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
     def netem(self, interface: str, delay_ms: float, jitter_ms: float, loss_percent: float) -> dict:
         return self.agent.apply_netem(interface, delay_ms, jitter_ms, loss_percent)
 
+    # Solicita el reinicio del servicio seleccionado.
     def restart(self, service: str) -> dict:
         return self.agent.restart_service(service)
 
+    # Aplica la operación solicitada a la interfaz indicada.
     def interface_action(self, interface: str, action: str) -> dict:
         return self.agent.interface_action(interface, action)
 
+    # Consulta la versión instalada y las publicaciones disponibles.
     def release_status(self) -> dict:
         return self.agent.release_status()
 
+    # Programa la instalación de la versión solicitada.
     def schedule_update(self, version: str) -> dict:
         return self.agent.schedule_update(version)
 
+    # Consulta la configuración y el estado de HTTPS.
     def tls_status(self) -> dict:
         return self.agent.tls_status()
 
+    # Valida e instala el material TLS que usará el servicio HTTPS.
     def install_tls(self, payload: dict) -> dict:
         return self.agent.install_tls(payload)
 
+    # Inicia una captura de tráfico con los límites y filtros solicitados.
     def start_capture(self, payload: dict) -> dict:
         return self.agent.start_capture(payload)
 
+    # Enumera las capturas de tráfico disponibles.
     def captures(self) -> list[dict]:
         return self.agent.list_captures()
 
+    # Detiene la captura identificada y conserva su archivo.
     def stop_capture(self, capture_id: str) -> dict:
         return self.agent.stop_capture(capture_id)
 
+    # Elimina la captura seleccionada y sus datos asociados.
     def delete_capture(self, capture_id: str) -> dict:
         return self.agent.delete_capture(capture_id)
 
+    # Recupera el archivo de captura para descargarlo.
     def capture_content(self, capture_id: str) -> tuple[str, bytes]:
         return self.agent.capture_content(capture_id)
 
+    # Comprueba los componentes de WAN_SIM y reúne sus diagnósticos.
     def doctor(self) -> dict:
         checks: list[dict] = []
 
+        # Incorpora al informe una comprobación con su estado y posible corrección.
         def add(component: str, status: str, title: str, detail: str, remediation: str = "", restart_service: str = "") -> None:
             checks.append({
                 "component": component, "status": status, "title": title, "detail": detail,
@@ -155,8 +171,10 @@ class OperationsService:
             "summary": totals, "checks": checks,
         }
 
+    # Enumera los respaldos del host con su tamaño, fecha e integridad.
     def backups(self) -> list[dict]:
         return self.agent.backup_catalog()
 
+    # Inicia la recuperación del host a partir del respaldo seleccionado.
     def restore_backup(self, name: str) -> dict:
         return self.agent.schedule_backup_restore(name)

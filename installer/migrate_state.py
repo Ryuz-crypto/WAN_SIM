@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+# Aplica las migraciones pendientes al estado persistente de la instalación.
 def migrate(database: Path, target_version: str) -> None:
     backup = database.with_name(f"state.pre-{target_version}.db")
     shutil.copy2(database, backup)

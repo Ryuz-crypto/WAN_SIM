@@ -22,6 +22,7 @@ TOKEN = "fixture-token-with-at-least-32-characters"
 
 
 class IptablesLockTests(unittest.TestCase):
+    # Verifica la espera de iptables cuando Docker mantiene el bloqueo de xtables.
     def test_iptables_waits_for_the_xtables_lock_held_by_docker(self):
         wait = CommandRunner._with_lock_wait
         self.assertEqual(
@@ -34,6 +35,7 @@ class IptablesLockTests(unittest.TestCase):
 
 
 class BridgeForwardingTests(unittest.TestCase):
+    # Comprueba las reglas que permiten el tráfico L2 con la política de Docker.
     def test_bridge_plan_accepts_bridged_frames_that_docker_would_drop(self):
         actions = {item.id: item for item in NetworkAgent(CommandRunner("dry-run")).plan(BRIDGE)}
         self.assertEqual(actions["nat-prepare"].command, ["wansim-agent", "nat", "prepare"])
@@ -51,17 +53,21 @@ class BridgeForwardingTests(unittest.TestCase):
 class BridgeNetfilterGatingTests(unittest.TestCase):
     """La regla physdev carga br_netfilter como efecto secundario; sólo debe aplicarse si ya está activo."""
 
+    # Construye un agente que simula el valor de br_netfilter indicado.
     def agent(self, sysctl_value: str | None):
         class Runner(CommandRunner):
+            # Inicializa el estado del doble de prueba que registra las operaciones.
             def __init__(self):
                 self.mode = "host"
                 self.commands: list[list[str]] = []
 
+            # Simula el resultado del comando según el escenario de red de la prueba.
             def run(self, command, **_):
                 from wansim_v2.network import CommandResult
                 self.commands.append(command)
                 return CommandResult(True, command, "ok")
 
+            # Responde a las consultas de estado utilizando los datos del host simulado.
             def probe(self, command, **_):
                 from wansim_v2.network import CommandResult
                 self.commands.append(command)
@@ -76,9 +82,11 @@ class BridgeNetfilterGatingTests(unittest.TestCase):
         agent.BRIDGE_NF_SYSCTL = sysctl
         return agent
 
+    # Selecciona los comandos de la prueba que usan physdev.
     def physdev_commands(self, agent):
         return [command for command in agent.runner.commands if "physdev" in command]
 
+    # Verifica que el agente omita las reglas physdev cuando br_netfilter está inactivo.
     def test_physdev_rules_are_skipped_without_br_netfilter(self):
         for value in (None, "0"):
             agent = self.agent(value)
@@ -91,6 +99,7 @@ class BridgeNetfilterGatingTests(unittest.TestCase):
             agent.rollback([rule], {})
             self.assertEqual(self.physdev_commands(agent), [], f"br_netfilter={value}")
 
+    # Comprueba que physdev se aplique cuando el tráfico L2 pasa por FORWARD.
     def test_physdev_rules_are_applied_when_bridged_frames_traverse_forward(self):
         agent = self.agent("1")
         rule = next(item for item in agent.plan(BRIDGE) if item.id == "bridge-forward-in-1")
@@ -100,11 +109,13 @@ class BridgeNetfilterGatingTests(unittest.TestCase):
 
 
 class DeploymentFailureTests(unittest.TestCase):
+    # Prepara las dependencias y el estado inicial de cada caso de prueba.
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.repository = ConfigRepository(Path(directory.name) / "state.db")
 
+    # Simula un fallo del agente durante la reversión y verifica el estado final registrado.
     def test_unreachable_agent_during_rollback_still_leaves_a_final_deployment_state(self):
         agent = Mock(spec=NetworkAgent)
         agent.execution_mode = "host"
@@ -125,6 +136,7 @@ class DeploymentFailureTests(unittest.TestCase):
         self.assertEqual(self.repository.get_deployment(deployment.id).status, "ROLLBACK_FAILED")
         self.assertIsNone(self.repository.active_configuration())
 
+    # Comprueba el tratamiento de la configuración activa si falla una sustitución.
     def test_failed_rollback_of_a_replacement_deactivates_nothing_it_did_not_replace(self):
         agent = Mock(spec=NetworkAgent)
         agent.execution_mode = "host"
@@ -148,19 +160,23 @@ class DeploymentFailureTests(unittest.TestCase):
 
 
 class AgentClientTests(unittest.TestCase):
+    # Construye un agente de prueba con el comportamiento indicado.
     def agent_with(self, handler):
         agent = RemoteNetworkAgent("/nonexistent.sock", TOKEN)
         agent.client = httpx.Client(transport=httpx.MockTransport(handler), base_url="http://wansim-agent", timeout=35.0)
         return agent
 
+    # Verifica cómo comunica el cliente un rechazo del agente por nonce repetido.
     def test_replayed_nonce_is_reported_as_an_agent_error_not_a_crash(self):
         agent = self.agent_with(lambda request: httpx.Response(409, json={"detail": "Solicitud repetida."}))
         with self.assertRaisesRegex(RuntimeError, "Solicitud repetida"):
             agent.interfaces()
 
+    # Inspecciona los plazos enviados por el cliente durante las operaciones largas.
     def test_long_operations_wait_longer_than_the_default_timeout(self):
         seen: dict[str, float] = {}
 
+        # Registra el plazo de espera de cada consulta y devuelve la respuesta simulada.
         def handler(request: httpx.Request) -> httpx.Response:
             seen[request.url.path] = request.extensions["timeout"]["read"]
             return httpx.Response(200, json={"results": [], "applied_actions": []} if request.url.path == "/v1/apply" else [])

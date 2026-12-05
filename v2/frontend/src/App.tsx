@@ -20,8 +20,11 @@ import { TelegramPanel } from './TelegramPanel'
 import { initialLocale, usePageTranslation, type Locale } from './i18n'
 import type { AppearanceSettings, Config, ConfigPayload, Configuration, Deployment, Identity, L3Link, Overview, PlanReview, TelegramBot } from './types'
 
+// Construye un enlace WAN/LAN editable con los valores iniciales del asistente.
 const emptyLink = (): L3Link => ({ wan: '', lan: '', lanMode: 'vlan', vlans: 1, startVlan: 100, baseOctet: 10, wanMode: 'dhcp', wanCidr: '', wanGateway: '' })
+// Prepara una topología inicial para el editor.
 const initialConfig = (): Config => ({ topology: 'nat', dhcpEnabled: true, l3: { segment: '10.254', links: [emptyLink()] }, bridge: { pairs: [{ input: '', output: '' }] } })
+// Copia la configuración guardada y completa las secciones que necesita el formulario.
 const editableConfig = (value: Config): Config => ({ ...initialConfig(), ...structuredClone(value), l3: value.l3 ?? initialConfig().l3, bridge: value.bridge ?? initialConfig().bridge })
 const defaultAppearance: AppearanceSettings = { primary: '#01a982', secondary: '#00c8ff', header: '#073b4c', background: '#f3f7f8', surface: '#ffffff', text: '#102f3b', icon: 'router', font: 'system', panel_name: 'RYUZ WAN SIM - Panel de Control', login_message: 'Administra y observa tu laboratorio WAN de forma segura.', brand_image: '' }
 const brandIcons = { router: Router, network: Network, gauge: Gauge, workflow: Workflow }
@@ -30,16 +33,19 @@ const fontStacks = {
   technical: 'Arial, Helvetica, sans-serif', mono: 'Consolas, Liberation Mono, monospace',
 }
 
+// Selecciona la sección de topología que debe enviarse a la API.
 function configPayload(config: Config): ConfigPayload {
   const { l3, bridge, ...rest } = config
   return config.topology === 'nat' ? { ...rest, l3 } : { ...rest, bridge }
 }
 
+// Limpia los datos de autenticación que la aplicación guarda en el navegador.
 function clearSessionStorage() {
   window.sessionStorage.removeItem('wansim-session-token')
   window.localStorage.removeItem('wansim-remember-session')
 }
 
+// Coordina la sesión, la navegación y la edición y el despliegue de topologías.
 function App() {
   const appRef = useRef<HTMLElement>(null)
   const [locale, setLocale] = useState<Locale>(initialLocale)
@@ -76,6 +82,7 @@ function App() {
   const authenticated = Boolean(apiKey || sessionToken || rememberedSession)
   const canOperate = identity?.role === 'operator' || identity?.role === 'admin'
   const isAdmin = identity?.role === 'admin'
+  // Actualiza desde la API el estado que comparten las vistas del panel.
   const refresh = async () => {
     try {
       const [nextOverview, nextDeployments, nextHealth, nextBots, nextConfigurations, nextAppearance] = await Promise.all([api.overview(), api.deployments(), api.health(), api.bots(), api.configurations(), api.appearance()])
@@ -104,6 +111,7 @@ function App() {
     return () => window.clearInterval(id)
   }, [apiKey, sessionToken, rememberedSession])
 
+  // Comprueba la clave de operador e inicia el acceso al panel.
   const authenticateKey = async () => {
     const key = apiKeyDraft.trim()
     if (!key) { setNotice('Ingresa la clave de operador.'); return }
@@ -115,6 +123,7 @@ function App() {
       setIdentity(nextIdentity); setSessionToken(''); setRememberedSession(false); setApiKey(key); setApiKeyDraft(''); setNotice('')
     } catch (error) { configureApiKey(''); setNotice(error instanceof Error ? error.message : 'Clave inválida.') }
   }
+  // Abre una sesión con las credenciales y la preferencia de persistencia del formulario.
   const authenticateUser = async () => {
     if (!username || password.length < 12) { setNotice('Indica usuario y contraseña válida.'); return }
     try {
@@ -129,6 +138,7 @@ function App() {
       setSessionToken(token); setRememberedSession(result.remember); setApiKey(''); setIdentity({ ...result.user, auth: 'session', expires_at: result.expires_at }); setPassword(''); setNotice('')
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo iniciar sesión.') }
   }
+  // Cierra la sesión identificada por la credencial actual.
   const logout = () => {
     if (sessionToken || rememberedSession) void api.logout().catch(() => undefined)
     window.sessionStorage.removeItem('wansim-api-key')
@@ -138,19 +148,25 @@ function App() {
     setOverview(null); setDeployments([]); setBots([]); setNotice('')
   }
 
+  // Actualiza la topología editable e invalida la revisión del plan anterior.
   const changeConfig = (next: SetStateAction<Config>) => {
     setConfig(current => typeof next === 'function' ? next(current) : next)
     setConfiguration(null); setReview(null)
   }
+  // Actualiza el nombre del borrador e invalida la revisión anterior.
   const changeName = (value: string) => { setName(value); setConfiguration(null); setReview(null) }
+  // Restablece el formulario a su configuración inicial.
   const resetConfig = () => { changeConfig(initialConfig()); setName('Topología RYUZ WAN SIM 4.2') }
+  // Carga una configuración guardada en el editor.
   const editConfiguration = (item: Configuration) => {
     setName(`${item.name} (modificada)`); setConfig(editableConfig(item.config)); setConfiguration(null); setReview(null); setTab('configure'); setNotice('Configuración cargada como borrador. Revísala antes de desplegar.')
   }
+  // Actualiza la visibilidad de la configuración elegida en el historial.
   const hideConfiguration = async (item: Configuration, hidden: boolean) => {
     try { await api.setConfigurationHidden(item.id, hidden); setNotice(hidden ? `Configuración ${item.name} ocultada.` : `Configuración ${item.name} visible nuevamente.`); await refresh() }
     catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo cambiar la visibilidad.') }
   }
+  // Elimina la configuración inactiva seleccionada.
   const deleteConfiguration = async (item: Configuration) => {
     if (!window.confirm(`Eliminar permanentemente la configuración ${item.name}?`)) return
     try { await api.deleteConfiguration(item.id); setNotice(`Configuración ${item.name} eliminada.`); await refresh() }
@@ -160,11 +176,13 @@ function App() {
       else setNotice(message)
     }
   }
+  // Elimina una configuración inactiva y su historial de recuperación.
   const purgeConfiguration = async () => {
     if (!purgeTarget) return
     try { const result = await api.purgeConfiguration(purgeTarget.id, purgeConfirmation); setNotice(`Configuración purgada con ${result.deployments} despliegue(s) y ${result.snapshots} snapshot(s).`); setPurgeTarget(null); setPurgeConfirmation(''); await refresh() }
     catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo purgar la configuración.') }
   }
+  // Prepara el plan de cambios para la configuración seleccionada.
   const createPlan = async () => {
     const missing = config.topology === 'nat'
       ? config.l3.links.flatMap(link => [['WAN', link.wan], ['LAN', link.lan]] as const)
@@ -184,6 +202,7 @@ function App() {
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo validar la configuración.') }
     finally { setBusy(false) }
   }
+  // Inicia el despliegue de la configuración elegida.
   const deploy = async (confirmation?: string, managementConfirmation?: string) => {
     if (!configuration) return
     setBusy(true); setNotice('')
@@ -209,11 +228,13 @@ function App() {
     }
     finally { setBusy(false) }
   }
+  // Determina qué confirmación debe solicitarse antes del despliegue.
   const requestDeployment = () => {
     if (!configuration) return
     if (health?.execution_mode === 'host') { setConfirmationText(''); setManagementConfirmationText(''); setConfirmDeployment(true); return }
     void deploy()
   }
+  // Revierte el despliegue al estado guardado antes de aplicarlo.
   const rollback = async (id: string) => {
     setBusy(true)
     try { const result = await api.rollback(id); setDeployments(value => value.map(item => item.id === id ? result : item)); setNotice('Rollback registrado.'); await refresh() }

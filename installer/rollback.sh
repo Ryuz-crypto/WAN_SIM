@@ -3,6 +3,7 @@
 WANSIM_TRANSACTION_ACTIVE=0
 WANSIM_TRANSACTION_DIR=""
 
+# Guarda el estado de los servicios antes de modificarlos.
 capture_service_state() {
   local service="$1" active=0 enabled=0
   systemctl is-active --quiet "$service" 2>/dev/null && active=1
@@ -10,6 +11,7 @@ capture_service_state() {
   printf '%s %s %s\n' "$service" "$active" "$enabled"
 }
 
+# Copia los archivos administrados para poder recuperar la instalación previa.
 snapshot_managed_files() {
   local list="$WANSIM_TRANSACTION_DIR/files.list" path
   : > "$list"
@@ -29,6 +31,7 @@ snapshot_managed_files() {
   fi
 }
 
+# Guarda el estado inicial que necesitará la reversión del instalador.
 begin_install_transaction() {
   local transaction_id
   transaction_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -60,6 +63,7 @@ begin_install_transaction() {
   log_info "Transacción del instalador: $transaction_id"
 }
 
+# Restablece los estados de servicio registrados antes de instalar.
 restore_service_states() {
   local service active enabled
   [[ -r "$WANSIM_TRANSACTION_DIR/services" ]] || return 0
@@ -69,6 +73,7 @@ restore_service_states() {
   done < "$WANSIM_TRANSACTION_DIR/services"
 }
 
+# Retira los componentes que quedan de una instalación incompleta.
 remove_partial_installation() {
   rm -rf /etc/wansim /opt/wansim /var/lib/wansim /var/log/wansim /run/wansim
   rm -f /etc/systemd/system/wansim-agent.service /etc/systemd/system/wansim-control-plane.service /etc/tmpfiles.d/wansim.conf \
@@ -76,6 +81,7 @@ remove_partial_installation() {
     /usr/local/libexec/wansim-compose /usr/local/libexec/wansim-agent-ready /usr/local/bin/wansim
 }
 
+# Recupera los archivos y servicios guardados al inicio de la transacción.
 rollback_install_transaction() {
   local exit_code=$?
   [[ "$WANSIM_TRANSACTION_ACTIVE" == 1 ]] || return "$exit_code"
@@ -105,6 +111,7 @@ rollback_install_transaction() {
   exit "$exit_code"
 }
 
+# Da por completada la transacción del instalador.
 commit_install_transaction() {
   printf 'COMMITTED at=%s\n' "$(date -u +%FT%TZ)" > "$WANSIM_TRANSACTION_DIR/status"
   WANSIM_TRANSACTION_ACTIVE=0

@@ -144,17 +144,21 @@ const textRendered = new WeakMap<Text, string>()
 const attributeSources = new WeakMap<Element, Map<string, string>>()
 const translatedAttributes = ['placeholder', 'title', 'aria-label']
 
+// Reduce el identificador de idioma a uno de los idiomas admitidos.
 export function normalizeLocale(value: string | null | undefined): Locale {
   const language = (value || '').toLowerCase().split('-')[0]
   return language === 'en' || language === 'pt' ? language : 'es'
 }
 
+// Elige el idioma inicial según la preferencia guardada y el navegador.
 export function initialLocale(): Locale {
   return normalizeLocale(window.localStorage.getItem('wansim-locale') || navigator.language)
 }
 
+// Obtiene la etiqueta regional usada para formatear fechas y números.
 export function localeTag(locale: Locale) { return locale === 'en' ? 'en-US' : locale === 'pt' ? 'pt-BR' : 'es-MX' }
 
+// Busca la traducción de un texto para el idioma seleccionado.
 function translate(source: string, locale: Locale) {
   if (locale === 'es') return source
   const exact = catalogs[locale][source]
@@ -164,6 +168,7 @@ function translate(source: string, locale: Locale) {
   return translated ? source.replace(trimmed, translated) : source
 }
 
+// Recorre el árbol DOM y traduce sus textos y atributos visibles.
 function translateTree(root: ParentNode, locale: Locale) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   let node = walker.nextNode() as Text | null
@@ -189,6 +194,7 @@ function translateTree(root: ParentNode, locale: Locale) {
   }
 }
 
+// Aplica el idioma y observa cambios posteriores en el contenido de la página.
 export function usePageTranslation(root: RefObject<HTMLElement | null>, locale: Locale) {
   useLayoutEffect(() => {
     const element = root.current

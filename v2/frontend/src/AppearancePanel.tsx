@@ -12,16 +12,19 @@ const defaults: AppearanceSettings = {
 const icons = { router: Router, network: Network, gauge: Gauge, workflow: Workflow }
 const fonts = { system: 'Sistema', humanist: 'Humanista', technical: 'Técnica', mono: 'Monoespaciada' }
 
+// Presenta las opciones de marca y apariencia del panel.
 export function AppearancePanel({ value, onChange, onNotice }: Props) {
   const [draft, setDraft] = useState(value)
   const [busy, setBusy] = useState(false)
   useEffect(() => setDraft(value), [value])
+  // Guarda las preferencias visuales y actualiza la vista con el resultado.
   const save = async () => {
     setBusy(true)
     try { const result = await api.updateAppearance(draft); onChange(result); onNotice('Personalización guardada para todos los usuarios.') }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo guardar la personalización.') }
     finally { setBusy(false) }
   }
+  // Lee la imagen seleccionada para incorporarla a la personalización.
   const loadImage = (file?: File) => {
     if (!file) return
     if (file.size > 512 * 1024) { onNotice('La imagen no puede superar 512 KiB.'); return }

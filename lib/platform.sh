@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shared platform helpers for the V1 installer and the V2 host agent.
 
+# Expone la información de la plataforma en formato JSON.
 wansim_platform_json() {
     local os_id="unknown"
     local os_version="unknown"
@@ -18,6 +19,7 @@ wansim_platform_json() {
     printf '{"os":"%s","version":"%s","package_manager":"%s"}\n' "$os_id" "$os_version" "$manager"
 }
 
+# Detiene la ejecución cuando falta una herramienta necesaria.
 wansim_require_command() {
     command -v "$1" >/dev/null 2>&1 || {
         printf 'Falta el comando requerido: %s\n' "$1" >&2
@@ -25,6 +27,7 @@ wansim_require_command() {
     }
 }
 
+# Identifica la distribución Linux y su familia de paquetes.
 detect_platform() {
     if [ -f /etc/os-release ]; then
         # shellcheck disable=SC1091
@@ -68,6 +71,7 @@ detect_platform() {
 
     log_message "OK" "Plataforma detectada: familia=$OS_FAMILY gestor=$PKG_MANAGER dhcp=$DHCP_SERVICE"
 }
+# Consulta al gestor de paquetes si el paquete ya está instalado.
 pkg_installed() {
     local dep="$1"
     case "$PKG_MANAGER" in
@@ -76,6 +80,7 @@ pkg_installed() {
         *) return 1 ;;
     esac
 }
+# Actualiza el índice del gestor de paquetes de la distribución.
 pkg_update() {
     case "$PKG_MANAGER" in
         apt) sudo apt-get update ;;
@@ -83,6 +88,7 @@ pkg_update() {
         yum) sudo yum makecache -y ;;
     esac
 }
+# Prepara respuestas de debconf para la instalación desatendida.
 preseed_debian_package() {
     local dep="$1"
     case "$dep" in
@@ -97,6 +103,7 @@ preseed_debian_package() {
             ;;
     esac
 }
+# Instala los paquetes solicitados con el gestor disponible.
 pkg_install() {
     local dep="$1"
     case "$PKG_MANAGER" in
@@ -111,6 +118,7 @@ pkg_install() {
         yum) sudo yum install -y "$dep" ;;
     esac
 }
+# Selecciona las dependencias que corresponden a la distribución.
 set_dependency_list() {
     if [ "$PKG_MANAGER" = "apt" ]; then
         DEPENDENCIES=("python3" "python3-venv" "python3-pip" "iproute2" "ifstat" "qrencode" "net-tools" "vlan" "sudo" "lsof" "isc-dhcp-server" "isc-dhcp-client" "iptables-persistent")

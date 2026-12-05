@@ -5,6 +5,7 @@ import type { HostBackup, RecoverySnapshot, UserRole } from './types'
 
 type Props = { role: UserRole; onNotice: (message: string) => void; onChanged: () => void }
 
+// Muestra los puntos de recuperación y pide confirmación para restaurar o eliminar.
 export function RecoveryCenter({ role, onNotice, onChanged }: Props) {
   const [snapshots, setSnapshots] = useState<RecoverySnapshot[]>([])
   const [backups, setBackups] = useState<HostBackup[]>([])
@@ -15,6 +16,7 @@ export function RecoveryCenter({ role, onNotice, onChanged }: Props) {
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // Carga los snapshots del plano de control y los respaldos del host.
   const refresh = async () => {
     try {
       const [snapshotItems, backupItems] = await Promise.all([api.snapshots(), api.backups()])
@@ -26,6 +28,7 @@ export function RecoveryCenter({ role, onNotice, onChanged }: Props) {
   const expected = deleting ? `BORRAR SNAPSHOT ${deleting.id}` : selectedBackup
     ? `RESTAURAR BACKUP ${selectedBackup.name}`
     : lastKnownGood ? 'RECUPERAR ULTIMA FUNCIONAL' : selected ? `RESTAURAR ${selected.id}` : ''
+  // Comprueba la frase de confirmación y envía la acción de recuperación elegida.
   const restore = async () => {
     if (!expected || confirmation !== expected) return
     setBusy(true)

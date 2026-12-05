@@ -5,11 +5,13 @@ import type { AuditEvent, Identity, User, UserRole } from './types'
 
 type Props = { identity: Identity; onNotice: (message: string) => void; onLogout: () => void }
 
+// Muestra las cuentas y las acciones de administración disponibles para la identidad actual.
 export function AccessControl({ identity, onNotice, onLogout }: Props) {
   const [users, setUsers] = useState<User[]>([])
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [form, setForm] = useState({ username: '', password: '', role: 'viewer' as UserRole })
   const [passwords, setPasswords] = useState({ current: '', next: '' })
+  // Vuelve a consultar la lista de cuentas después de un cambio.
   const refresh = async () => {
     try {
       const [nextEvents, nextUsers] = await Promise.all([api.auditEvents(), identity.role === 'admin' ? api.users() : Promise.resolve([])])
@@ -17,19 +19,23 @@ export function AccessControl({ identity, onNotice, onLogout }: Props) {
     } catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo consultar control de acceso.') }
   }
   useEffect(() => { void refresh() }, [identity.role])
+  // Envía los datos del formulario para crear la cuenta.
   const create = async () => {
     try { await api.createUser(form); setForm({ username: '', password: '', role: 'viewer' }); onNotice('Usuario creado.'); await refresh() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo crear el usuario.') }
   }
+  // Envía los cambios de rol o estado de la cuenta seleccionada.
   const update = async (user: User, patch: { role?: UserRole; enabled?: boolean }) => {
     try { await api.updateUser(user.id, patch); onNotice('Usuario actualizado.'); await refresh() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo actualizar el usuario.') }
   }
+  // Solicita la eliminación de la cuenta seleccionada.
   const remove = async (user: User) => {
     if (!window.confirm(`Eliminar permanentemente al usuario ${user.username}? Sus sesiones se cerrarán.`)) return
     try { await api.deleteUser(user.id); onNotice(`Usuario ${user.username} eliminado.`); await refresh() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo eliminar el usuario.') }
   }
+  // Cambia la contraseña del usuario y gestiona la renovación de la sesión.
   const rotate = async () => {
     try { await api.changePassword(passwords.current, passwords.next); onNotice('Contraseña actualizada. Inicia sesión nuevamente.'); onLogout() }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo actualizar la contraseña.') }

@@ -13,6 +13,7 @@ from cryptography.fernet import Fernet, InvalidToken
 class SecretBox:
     """Encrypts persisted bot tokens; the key never leaves the host filesystem."""
 
+    # Carga la clave de cifrado configurada o prepara una clave persistente en el host.
     def __init__(self, state_dir: Path):
         configured = os.getenv("WANSIM_V2_SECRET_KEY")
         key_file = state_dir / "secret.key"
@@ -26,12 +27,15 @@ class SecretBox:
             key_file.chmod(0o600)
         self._fernet = Fernet(key)
 
+    # Cifra un secreto con Fernet para persistirlo.
     def seal(self, value: str) -> str:
         return self._fernet.encrypt(value.encode()).decode()
 
+    # Descifra y verifica un valor protegido con la clave del host.
     def open(self, value: str) -> str:
         return self._fernet.decrypt(value.encode()).decode()
 
+    # Comprueba si el valor puede descifrarse con la clave actual.
     def is_sealed(self, value: str) -> bool:
         try:
             self.open(value)
@@ -43,6 +47,7 @@ class SecretBox:
 class ApiKeyGuard:
     """Creates one operator key and validates API requests without storing it in SQLite."""
 
+    # Obtiene la clave de operador configurada o genera una para esta instalación.
     def __init__(self, state_dir: Path, configured_key: str | None = None):
         key_file = state_dir / "api.key"
         key = configured_key or os.getenv("WANSIM_V2_API_KEY")
@@ -56,10 +61,12 @@ class ApiKeyGuard:
             raise ValueError("WANSIM_V2_API_KEY debe contener al menos 24 caracteres.")
         self._key = key
 
+    # Compara la clave recibida con la clave de operador de la instalación.
     def valid(self, supplied: str | None) -> bool:
         return bool(supplied) and compare_digest(self._key, supplied)
 
 
+# Deriva un hash scrypt con sal aleatoria y guarda sus parámetros de verificación.
 def password_hash(password: str) -> str:
     if len(password) < 12:
         raise ValueError("La contraseña debe contener al menos 12 caracteres.")
@@ -68,6 +75,7 @@ def password_hash(password: str) -> str:
     return f"scrypt$16384$8$1${urlsafe_b64encode(salt).decode()}${urlsafe_b64encode(digest).decode()}"
 
 
+# Vuelve a derivar el hash con los parámetros guardados y compara el resultado.
 def password_valid(password: str, encoded: str) -> bool:
     try:
         algorithm, n, r, p, salt, expected = encoded.split("$", 5)
@@ -82,5 +90,6 @@ def password_valid(password: str, encoded: str) -> bool:
         return False
 
 
+# Calcula el SHA-256 de un token para identificarlo sin guardar el original.
 def token_hash(token: str) -> str:
     return sha256(token.encode()).hexdigest()

@@ -49,6 +49,10 @@ sudo wansim repair
 
 ReactUI muestra snapshots transaccionales y respaldos completos del host con fecha, versión, topología, checksum e integridad. Sólo un `admin` puede restaurarlos o volver al último estado funcional. Cada restauración queda registrada en auditoría.
 
+La reversión manual y la automática por pérdida de confirmación comprueban el checksum del snapshot antes de modificar la red. Si falla la comprobación, la solicitud manual devuelve HTTP 409. Si vence el plazo con el snapshot dañado, el despliegue queda en `ROLLBACK_FAILED`. Al reiniciar, el plano de control recupera los plazos pendientes incluso si hay más de 50 despliegues posteriores en el historial. Dos solicitudes simultáneas para revertir el mismo despliegue comprueban su estado por turno. Una vez completada la primera reversión, la segunda recibe HTTP 409.
+
+Un snapshot con una estructura JSON inesperada aparece con topología `invalid`. El estado inicial anterior al primer despliegue aparece como `none`. En el catálogo de respaldos del host, una suma ausente o ilegible marca ese respaldo como no íntegro y bloquea su restauración. Los demás respaldos siguen disponibles.
+
 Doctor reúne agente, interfaces, servicios, SQLite, espacio, Telegram y TLS. El reporte puede descargarse desde ReactUI o generarse sin secretos desde consola:
 
 ```bash

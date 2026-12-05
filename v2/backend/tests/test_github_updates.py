@@ -11,12 +11,14 @@ from wansim_v2.github_updates import GitHubUpdateError, GitHubUpdates, REPO_URL
 
 
 class GitHubUpdatesTests(unittest.TestCase):
+    # Prepara las dependencias y el estado inicial de cada caso de prueba.
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.updates = GitHubUpdates(self.root / "installer" / "github-token")
 
+    # Comprueba el uso de la misma credencial y su conservación si falla el reemplazo.
     def test_token_is_shared_by_tag_queries_and_downloads_and_survives_failed_rotation(self):
         token = "fixture_github_pat_read_only"
         denied = "fixture_revoked_token"
@@ -49,6 +51,7 @@ class GitHubUpdatesTests(unittest.TestCase):
             self.updates.clear_token()
             self.assertFalse(self.updates.configured())
 
+    # Consulta etiquetas públicas sin configurar una credencial de GitHub.
     def test_public_tag_queries_never_require_a_token(self):
         with patch("wansim_v2.github_updates.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0, stdout="")

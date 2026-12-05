@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # TLS: validación y normalización de certificados; sondas de IP pública y ancho de banda.
 
+# Comprueba con OpenSSL el material de certificado recibido.
 validate_tls_chain() {
     local cert="$1"
     local key="$2"
@@ -10,6 +11,7 @@ ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(sys.argv[1], sys.argv[2])
 PYTLSVALID
 }
+# Instala el certificado PEM y su clave para HTTPS.
 install_pem_tls_pair() {
     local cert_src="$1"
     local key_src="$2"
@@ -21,6 +23,7 @@ install_pem_tls_pair() {
     chown "$CURRENT_USER:$CURRENT_USER" "$TLS_CERT_FILE" "$TLS_KEY_FILE" 2>/dev/null || true
     validate_tls_chain "$TLS_CERT_FILE" "$TLS_KEY_FILE"
 }
+# Extrae e instala el certificado y la clave de un contenedor PKCS#12.
 install_pfx_tls_pair() {
     local pfx_src="$1"
     local pfx_pass="$2"
@@ -32,6 +35,7 @@ install_pfx_tls_pair() {
     chown "$CURRENT_USER:$CURRENT_USER" "$TLS_CERT_FILE" "$TLS_KEY_FILE" 2>/dev/null || true
     validate_tls_chain "$TLS_CERT_FILE" "$TLS_KEY_FILE"
 }
+# Convierte a PEM e instala los archivos DER para HTTPS.
 install_der_tls_pair() {
     local cert_src="$1"
     local key_src="$2"
@@ -43,6 +47,7 @@ install_der_tls_pair() {
     chown "$CURRENT_USER:$CURRENT_USER" "$TLS_CERT_FILE" "$TLS_KEY_FILE" 2>/dev/null || true
     validate_tls_chain "$TLS_CERT_FILE" "$TLS_KEY_FILE"
 }
+# Consulta la dirección pública de salida a través de la interfaz.
 iface_public_ip() {
     local iface="$1"
     local public_ip=""
@@ -55,6 +60,7 @@ iface_public_ip() {
     done
     echo "N/D"
 }
+# Sondea el ancho de banda de la interfaz seleccionada.
 iface_bw_probe() {
     local iface="$1"
     local bytes_per_sec=""

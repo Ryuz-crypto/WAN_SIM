@@ -26,14 +26,17 @@ type Props = {
   onReset: () => void
 }
 
+// Construye un enlace WAN/LAN editable con los valores iniciales del asistente.
 const emptyLink = (): L3Link => ({ wan: '', lan: '', lanMode: 'vlan', vlans: 1, startVlan: 100, baseOctet: 10, wanMode: 'dhcp', wanCidr: '', wanGateway: '' })
 const steps = ['Objetivo', 'Interfaces', 'Red', 'Revisión']
 
+// Compone la etiqueta que identifica una interfaz en el selector.
 function interfaceLabel(item: NetworkInterface) {
   const address = item.ips[0] ?? 'sin IPv4'
   return `${item.name} · ${address}${item.is_management ? ' · administración' : ''}`
 }
 
+// Presenta las interfaces disponibles y comunica la elección al formulario.
 function InterfaceSelect({ value, interfaces, onChange }: { value: string; interfaces: NetworkInterface[]; onChange: (value: string) => void }) {
   return <select value={value} onChange={event => onChange(event.target.value)}>
     <option value="">Seleccionar interfaz</option>
@@ -41,17 +44,22 @@ function InterfaceSelect({ value, interfaces, onChange }: { value: string; inter
   </select>
 }
 
+// Alterna entre las representaciones de la topología.
 function TopologyViewSwitch({ view, onChange }: { view: TopologyView; onChange: (view: TopologyView) => void }) {
   return <div className="diagram-view-switch" role="group" aria-label="Vista de topología"><button className={view === 'technical' ? 'selected' : ''} onClick={() => onChange('technical')}>Vista técnica</button><button className={view === 'human' ? 'selected' : ''} onClick={() => onChange('human')}>Vista humana</button></div>
 }
 
+// Guía la edición de enlaces L3 o pares de puente para construir el borrador.
 export function ConfigurationWizard(props: Props) {
   const [step, setStep] = useState(0)
   const [showHidden, setShowHidden] = useState(false)
   const [topologyView, setTopologyView] = useState<TopologyView>('technical')
   const { config, interfaces, review } = props
+  // Actualiza los campos del enlace L3 seleccionado sin alterar los demás enlaces.
   const updateLink = (index: number, patch: Partial<L3Link>) => props.setConfig(value => ({ ...value, l3: { ...value.l3, links: value.l3.links.map((link, position) => position === index ? { ...link, ...patch } : link) } }))
+  // Actualiza el par de puente correspondiente dentro del borrador.
   const updateBridge = (index: number, patch: Partial<Config['bridge']['pairs'][number]>) => props.setConfig(value => ({ ...value, bridge: { pairs: value.bridge.pairs.map((pair, position) => position === index ? { ...pair, ...patch } : pair) } }))
+  // Propone una asignación de interfaces a partir de las disponibles.
   const recommend = () => {
     const management = interfaces.find(item => item.is_management)
     const available = interfaces.filter(item => item.name !== management?.name)

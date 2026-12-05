@@ -12,6 +12,7 @@ from .models import ConfigurationRecord, DeploymentRecord, TelegramBotRecord, Te
 from .security import SecretBox
 
 
+# Devuelve la fecha y hora UTC en formato ISO para los registros persistentes.
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -19,12 +20,14 @@ def now() -> str:
 class ConfigRepository:
     """SQLite state store; transactions use a new connection per operation."""
 
+    # Prepara el directorio de estado, el cifrado y el esquema de SQLite.
     def __init__(self, database: Path):
         self.database = database
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self.secrets = SecretBox(database.parent)
         self._initialize()
 
+    # Abre una conexión por operación y confirma o revierte la transacción al salir.
     @contextmanager
     def connection(self):
         connection = sqlite3.connect(self.database)
@@ -38,6 +41,7 @@ class ConfigRepository:
         finally:
             connection.close()
 
+    # Crea las tablas y actualiza los registros de instalaciones anteriores.
     def _initialize(self) -> None:
         with self.connection() as connection:
             connection.executescript(
@@ -102,6 +106,7 @@ class ConfigRepository:
                         (self.secrets.seal(row["webhook_secret"]), row["id"]),
                     )
 
+    # Guarda la topología recibida como un nuevo borrador.
     def create_configuration(self, name: str, config: TopologyConfig) -> ConfigurationRecord:
         config_id, timestamp = str(uuid4()), now()
         payload = json.dumps(config.model_dump(mode="json", by_alias=True), sort_keys=True)
@@ -112,16 +117,19 @@ class ConfigRepository:
             )
         return ConfigurationRecord(id=config_id, name=name, state="DRAFT", config=config, created_at=timestamp, updated_at=timestamp)
 
+    # Recupera una configuración por su identificador.
     def get_configuration(self, config_id: str) -> ConfigurationRecord | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM configurations WHERE id = ?", (config_id,)).fetchone()
         return self._to_configuration(row) if row else None
 
+    # Consulta la configuración marcada como activa.
     def active_configuration(self) -> ConfigurationRecord | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM configurations WHERE state = 'ACTIVE' ORDER BY updated_at DESC LIMIT 1").fetchone()
         return self._to_configuration(row) if row else None
 
+    # Enumera las configuraciones guardadas para el operador.
     def list_configurations(self, limit: int = 100) -> list[ConfigurationRecord]:
         with self.connection() as connection:
             rows = connection.execute(
@@ -130,6 +138,7 @@ class ConfigRepository:
             ).fetchall()
         return [self._to_configuration(row) for row in rows]
 
+    # Cambia la visibilidad de una configuración inactiva en el panel.
     def set_configuration_hidden(self, config_id: str, hidden: bool) -> ConfigurationRecord | None:
         with self.connection() as connection:
             connection.execute(
@@ -138,12 +147,14 @@ class ConfigRepository:
             )
         return self.get_configuration(config_id)
 
+    # Cuenta los snapshots y despliegues asociados a una configuración.
     def configuration_references(self, config_id: str) -> int:
         with self.connection() as connection:
             deployments = connection.execute("SELECT COUNT(*) FROM deployments WHERE configuration_id=?", (config_id,)).fetchone()[0]
             snapshots = connection.execute("SELECT COUNT(*) FROM snapshots WHERE configuration_id=?", (config_id,)).fetchone()[0]
         return int(deployments) + int(snapshots)
 
+    # Elimina la configuración inactiva seleccionada.
     def delete_configuration(self, config_id: str) -> bool:
         with self.connection() as connection:
             result = connection.execute("DELETE FROM configurations WHERE id=? AND state != 'ACTIVE'", (config_id,))
@@ -167,6 +178,7 @@ class ConfigRepository:
             result = connection.execute("DELETE FROM configurations WHERE id=?", (config_id,))
         return {"ok": result.rowcount == 1, "deployments": int(deployments), "snapshots": int(snapshots)}
 
+    # Convierte una fila SQLite y su carga JSON en un registro de configuración.
     def _to_configuration(self, row: sqlite3.Row) -> ConfigurationRecord:
         return ConfigurationRecord(
             id=row["id"], name=row["name"], state=row["state"],
@@ -175,6 +187,7 @@ class ConfigRepository:
             created_at=row["created_at"], updated_at=row["updated_at"],
         )
 
+    # Guarda el estado del host y de la configuración con su suma de integridad.
     def create_snapshot(self, previous_configuration_id: str | None, config: TopologyConfig | None, host_state: dict, version: str = "unknown") -> str:
         snapshot_id = str(uuid4())
         host_payload = json.dumps(host_state, sort_keys=True)
@@ -187,18 +200,22 @@ class ConfigRepository:
             )
         return snapshot_id
 
+    # Busca por identificador el contenido persistido de un snapshot.
     def get_snapshot(self, snapshot_id: str) -> dict | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM snapshots WHERE id = ?", (snapshot_id,)).fetchone()
         return dict(row) if row else None
 
+    # Calcula un único SHA-256 sobre las representaciones guardadas del host y la configuración.
     @staticmethod
     def _snapshot_checksum(host_state: str, config_payload: str) -> str:
         return sha256(f"{host_state}\n{config_payload}".encode()).hexdigest()
 
+    # Compara el checksum guardado con el calculado sobre el contenido actual.
     def snapshot_integrity(self, snapshot: dict) -> bool:
         return bool(snapshot.get("checksum")) and snapshot["checksum"] == self._snapshot_checksum(snapshot["host_state"], snapshot["config_payload"])
 
+    # Enumera los puntos de recuperación y comprueba su integridad.
     def list_snapshots(self, limit: int = 50) -> list[dict]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM snapshots ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
@@ -207,7 +224,13 @@ class ConfigRepository:
             item = dict(row)
             try:
                 payload = json.loads(item["config_payload"])
-                topology = payload.get("topology", "none") if payload else "none"
+                # JSON null representa el estado inicial guardado antes del primer despliegue.
+                if payload is None:
+                    topology = "none"
+                elif isinstance(payload, dict):
+                    topology = payload.get("topology", "none")
+                else:
+                    topology = "invalid"
             except (TypeError, ValueError):
                 topology = "invalid"
             output.append({
@@ -225,6 +248,7 @@ class ConfigRepository:
             result = connection.execute("DELETE FROM snapshots WHERE id=?", (snapshot_id,))
         return {"ok": result.rowcount == 1, "detached_deployments": int(references)}
 
+    # Registra el plan pendiente y el snapshot al que se podrá volver.
     def create_deployment(self, configuration_id: str, snapshot_id: str | None, plan: list[dict]) -> DeploymentRecord:
         deployment_id, timestamp = str(uuid4()), now()
         with self.connection() as connection:
@@ -234,11 +258,13 @@ class ConfigRepository:
             )
         return self.get_deployment(deployment_id)
 
+    # Recupera el estado y los resultados de un despliegue por su identificador.
     def get_deployment(self, deployment_id: str) -> DeploymentRecord | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM deployments WHERE id = ?", (deployment_id,)).fetchone()
         return self._to_deployment(row) if row else None
 
+    # Reconstruye el modelo de despliegue a partir de la fila y sus campos JSON.
     @staticmethod
     def _to_deployment(row: sqlite3.Row) -> DeploymentRecord:
         return DeploymentRecord(
@@ -247,16 +273,27 @@ class ConfigRepository:
             created_at=row["created_at"], updated_at=row["updated_at"],
         )
 
+    # Persiste el nuevo estado del despliegue y el resultado de sus operaciones.
     def update_deployment(self, deployment_id: str, status: str, result: dict) -> DeploymentRecord:
         with self.connection() as connection:
             connection.execute("UPDATE deployments SET status=?, result=?, updated_at=? WHERE id=?", (status, json.dumps(result), now(), deployment_id))
         return self.get_deployment(deployment_id)
 
+    # Enumera los despliegues registrados y sus estados.
     def list_deployments(self, limit: int = 50) -> list[DeploymentRecord]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM deployments ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [self._to_deployment(row) for row in rows]
 
+    # Busca todos los despliegues pendientes de confirmación para reconstruir sus temporizadores al arrancar.
+    def pending_confirmations(self) -> list[DeploymentRecord]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM deployments WHERE status='AWAITING_CONFIRMATION' ORDER BY created_at"
+            ).fetchall()
+        return [self._to_deployment(row) for row in rows]
+
+    # Busca el despliegue de activación más reciente de la configuración.
     def latest_activation(self, configuration_id: str) -> DeploymentRecord | None:
         with self.connection() as connection:
             row = connection.execute(
@@ -267,20 +304,24 @@ class ConfigRepository:
             ).fetchone()
         return self._to_deployment(row) if row else None
 
+    # Ejecuta la comprobación interna de integridad de SQLite.
     def sqlite_integrity(self) -> str:
         with self.connection() as connection:
             return str(connection.execute("PRAGMA integrity_check").fetchone()[0])
 
+    # Archiva la configuración activa y marca la seleccionada como activa en una transacción.
     def activate(self, configuration_id: str) -> None:
         with self.connection() as connection:
             timestamp = now()
             connection.execute("UPDATE configurations SET state='ARCHIVED', updated_at=? WHERE state='ACTIVE'", (timestamp,))
             connection.execute("UPDATE configurations SET state='ACTIVE', updated_at=? WHERE id=?", (timestamp, configuration_id))
 
+    # Pasa la configuración indicada al estado archivado.
     def deactivate(self, configuration_id: str) -> None:
         with self.connection() as connection:
             connection.execute("UPDATE configurations SET state='ARCHIVED', updated_at=? WHERE id=?", (now(), configuration_id))
 
+    # Registra el bot con sus credenciales, permisos y chats autorizados.
     def create_telegram_bot(self, name: str, token: str, webhook_secret: str, allowed_chat_ids: list[int], permission: str) -> TelegramBotRecord:
         bot_id, timestamp = str(uuid4()), now()
         with self.connection() as connection:
@@ -290,16 +331,19 @@ class ConfigRepository:
             )
         return self.get_telegram_bot(bot_id)  # type: ignore[return-value]
 
+    # Recupera los datos públicos del bot seleccionado.
     def get_telegram_bot(self, bot_id: str) -> TelegramBotRecord | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM telegram_bots WHERE id=?", (bot_id,)).fetchone()
         return self._to_telegram_bot(row) if row else None
 
+    # Enumera los bots configurados con sus permisos y estado.
     def list_telegram_bots(self) -> list[TelegramBotRecord]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM telegram_bots ORDER BY created_at DESC").fetchall()
         return [self._to_telegram_bot(row) for row in rows]
 
+    # Actualiza los permisos, chats autorizados o estado del bot.
     def update_telegram_bot(self, bot_id: str, update: TelegramBotUpdate) -> TelegramBotRecord | None:
         current = self.get_telegram_bot(bot_id)
         if not current:
@@ -314,6 +358,7 @@ class ConfigRepository:
             )
         return self.get_telegram_bot(bot_id)
 
+    # Recupera y descifra las credenciales necesarias para operar el bot.
     def get_telegram_bot_secret(self, bot_id: str) -> dict | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM telegram_bots WHERE id=?", (bot_id,)).fetchone()
@@ -324,11 +369,13 @@ class ConfigRepository:
             "allowed_chat_ids": json.loads(row["allowed_chat_ids"]), "permission": row["permission"], "enabled": bool(row["enabled"]),
         }
 
+    # Guarda la URL del webhook asociado al bot.
     def set_telegram_webhook(self, bot_id: str, webhook_url: str | None) -> TelegramBotRecord | None:
         with self.connection() as connection:
             connection.execute("UPDATE telegram_bots SET webhook_url=?, updated_at=? WHERE id=?", (webhook_url, now(), bot_id))
         return self.get_telegram_bot(bot_id)
 
+    # Registra una cuenta de usuario con su rol y credenciales.
     def create_user(self, username: str, encoded_password: str, role: str) -> dict:
         user_id, timestamp = str(uuid4()), now()
         try:
@@ -341,25 +388,30 @@ class ConfigRepository:
             raise ValueError("El nombre de usuario ya existe.") from error
         return self.public_user(self.get_user(user_id))
 
+    # Recupera el registro interno de usuario por su identificador.
     def get_user(self, user_id: str) -> dict | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         return dict(row) if row else None
 
+    # Busca la cuenta por su nombre normalizado para autenticarla.
     def get_user_by_username(self, username: str) -> dict | None:
         with self.connection() as connection:
             row = connection.execute("SELECT * FROM users WHERE username=?", (username.lower(),)).fetchone()
         return dict(row) if row else None
 
+    # Enumera las cuentas de usuario visibles para administración.
     def list_users(self) -> list[dict]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM users ORDER BY username").fetchall()
         return [self.public_user(dict(row)) for row in rows]
 
+    # Comprueba si ya hay alguna cuenta creada.
     def has_users(self) -> bool:
         with self.connection() as connection:
             return bool(connection.execute("SELECT 1 FROM users LIMIT 1").fetchone())
 
+    # Proyecta los campos de cuenta que se pueden devolver al cliente.
     @staticmethod
     def public_user(user: dict | None) -> dict:
         if not user:
@@ -368,6 +420,7 @@ class ConfigRepository:
         result["enabled"] = bool(result["enabled"])
         return result
 
+    # Actualiza los atributos de acceso de la cuenta seleccionada.
     def update_user(self, user_id: str, role: str | None, enabled: bool | None, encoded_password: str | None) -> dict | None:
         current = self.get_user(user_id)
         if not current:
@@ -386,17 +439,20 @@ class ConfigRepository:
             self.revoke_user_sessions(user_id)
         return self.public_user(self.get_user(user_id))
 
+    # Elimina la cuenta seleccionada y revoca sus sesiones.
     def delete_user(self, user_id: str) -> bool:
         with self.connection() as connection:
             connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             result = connection.execute("DELETE FROM users WHERE id=?", (user_id,))
         return result.rowcount == 1
 
+    # Recupera un ajuste por su clave y decodifica su valor JSON.
     def get_setting(self, key: str) -> dict | None:
         with self.connection() as connection:
             row = connection.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
         return json.loads(row["value"]) if row else None
 
+    # Inserta o actualiza el valor JSON de un ajuste.
     def set_setting(self, key: str, value: dict) -> dict:
         payload, timestamp = json.dumps(value, sort_keys=True), now()
         with self.connection() as connection:
@@ -407,6 +463,7 @@ class ConfigRepository:
             )
         return value
 
+    # Guarda el resumen del token y la caducidad de una nueva sesión.
     def create_session(self, user_id: str, hashed_token: str, expires_at: str) -> None:
         timestamp = now()
         with self.connection() as connection:
@@ -415,6 +472,7 @@ class ConfigRepository:
                 (str(uuid4()), user_id, hashed_token, expires_at, timestamp, timestamp),
             )
 
+    # Resuelve el token de una sesión vigente y registra su uso.
     def session_identity(self, hashed_token: str) -> dict | None:
         timestamp = now()
         with self.connection() as connection:
@@ -430,14 +488,17 @@ class ConfigRepository:
             return None
         return {"id": row["id"], "username": row["username"], "role": row["role"], "auth": "session", "session_id": row["session_id"], "expires_at": row["expires_at"]}
 
+    # Elimina la sesión asociada al resumen del token.
     def revoke_session(self, hashed_token: str) -> None:
         with self.connection() as connection:
             connection.execute("DELETE FROM sessions WHERE token_hash=?", (hashed_token,))
 
+    # Invalida todas las sesiones del usuario indicado.
     def revoke_user_sessions(self, user_id: str) -> None:
         with self.connection() as connection:
             connection.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
 
+    # Registra quién realizó la operación, su destino y los detalles asociados.
     def audit(self, actor: str, role: str, action: str, target: str, detail: dict | None = None) -> None:
         with self.connection() as connection:
             connection.execute(
@@ -445,11 +506,13 @@ class ConfigRepository:
                 (str(uuid4()), actor, role, action, target, json.dumps(detail or {}, sort_keys=True), now()),
             )
 
+    # Consulta los eventos del registro de auditoría.
     def list_audit_events(self, limit: int = 200) -> list[dict]:
         with self.connection() as connection:
             rows = connection.execute("SELECT * FROM audit_events ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(row), "detail": json.loads(row["detail"])} for row in rows]
 
+    # Convierte la fila del bot en el modelo público para la API.
     @staticmethod
     def _to_telegram_bot(row: sqlite3.Row) -> TelegramBotRecord:
         return TelegramBotRecord(

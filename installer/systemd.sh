@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Instala las unidades de systemd y recarga sus definiciones.
 install_systemd_services() {
   install_managed_source
   atomic_install "$INSTALLER_ROOT/installer/systemd/wansim-agent.service" /etc/systemd/system/wansim-agent.service 0644
@@ -14,6 +15,7 @@ install_systemd_services() {
   log_ok "Servicios systemd instalados."
 }
 
+# Suspende los respaldos programados durante la intervención del instalador.
 pause_scheduled_backups() {
   local state deadline=$((SECONDS + 310))
   [[ -f /etc/systemd/system/wansim-backup.timer ]] || return 0
@@ -33,6 +35,7 @@ pause_scheduled_backups() {
   done
 }
 
+# Copia las fuentes administradas que usará la instalación.
 install_managed_source() {
   local stage="$WANSIM_OPT_DIR/.source-new"
   rm -rf "$stage"
@@ -47,6 +50,7 @@ install_managed_source() {
   chmod -R o-rwx "$WANSIM_OPT_DIR/source"
 }
 
+# Inicia las unidades que necesita el plano de control.
 start_wansim_services() {
   systemctl restart wansim-agent.service wansim-control-plane.service
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Filtra los datos sensibles antes de incorporar un archivo al informe.
 sanitize_support_file() {
   local file="$1" temporary
   [[ -f "$file" ]] || return 0
@@ -12,6 +13,7 @@ sanitize_support_file() {
   mv -f "$temporary" "$file"
 }
 
+# Reúne registros y diagnósticos saneados para soporte.
 create_support_bundle() {
   local destination="${1:-}" timestamp version archive work
   timestamp="$(date -u +%Y%m%dT%H%M%SZ)"

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ModularInstallerTests(unittest.TestCase):
+    # Prepara las dependencias y el estado inicial de cada caso de prueba.
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -21,12 +22,14 @@ class ModularInstallerTests(unittest.TestCase):
             "TRACE": str(self.directory / "trace"),
         }
 
+    # Ejecuta el fragmento Bash de prueba y recoge su salida.
     def run_bash(self, *args):
         return subprocess.run(
             ["bash", *args], cwd=ROOT, env=self.environment,
             text=True, capture_output=True, check=False,
         )
 
+    # Fuerza un fallo y verifica que la limpieza se ejecute una vez y conserve el código original.
     def test_network_failure_runs_cleanup_once_and_preserves_status(self):
         shutil.copy(ROOT / "WANsim2.sh", self.directory)
         modules = self.directory / "lib"
@@ -57,6 +60,7 @@ class ModularInstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 17, result.stdout + result.stderr)
         self.assertEqual(Path(self.environment["TRACE"]).read_text().splitlines(), ["result=$(attach_port)"])
 
+    # Comprueba que el arranque de NAT reponga la emulación y preserve los puentes.
     def test_nat_boot_replays_netem_without_touching_bridges(self):
         (self.directory / "commands.sh").write_text(
             "sudo() { if [[ $1 != systemctl ]]; then \"$@\"; fi; }\n"
@@ -83,6 +87,7 @@ class ModularInstallerTests(unittest.TestCase):
             ["tc qdisc replace dev lan0 root netem delay 40ms 5ms loss 1%"],
         )
 
+    # Revisa los comandos de arranque que reconstruyen la topología L3 y DHCP.
     def test_l3_nat_boot_restores_vlans_addresses_nat_forwarding_and_dhcp(self):
         (self.directory / "commands.sh").write_text(
             "sudo() { if [[ $1 != systemctl ]]; then \"$@\"; fi; }\n"
@@ -133,6 +138,7 @@ class ModularInstallerTests(unittest.TestCase):
         # La unidad del dashboard debe esperar a la restauración y no rendirse tras reinicios rápidos.
         self.assertLess(trace.index("ip link add link lan0 name v1_100 type vlan id 100"), trace.index("systemctl restart isc-dhcp-server"))
 
+    # Verifica la política de reintentos de la unidad del panel durante el arranque.
     def test_dashboard_unit_never_gives_up_restarting_at_boot(self):
         source = (ROOT / "lib/services.sh").read_text(encoding="utf-8")
         self.assertIn("StartLimitIntervalSec=0", source)

@@ -7,6 +7,7 @@ const dist = path.join(__dirname, '..', 'v2', 'frontend', 'dist');
 const origin = 'https://wansim-remember.test';
 const user = { id: 'user-1', username: 'operador', role: 'operator', enabled: true };
 
+// Comprueba la persistencia de la sesión del navegador al recordar el acceso.
 async function main() {
   const browser = await chromium.launch({ headless: true });
   try {

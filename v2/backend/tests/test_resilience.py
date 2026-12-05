@@ -16,15 +16,19 @@ from unittest.mock import patch
 from wansim_v2.network import CommandResult, CommandRunner, NetworkAgent
 from wansim_v2.operations import OperationsService
 from wansim_v2.repository import ConfigRepository
+from wansim_v2.service import DeploymentService
 
 
 class ResilienceTests(unittest.TestCase):
+    # Convierte certificados de varios formatos y verifica el respaldo previo a reemplazarlos.
     @unittest.skipUnless(shutil.which("openssl"), "OpenSSL no está disponible")
     def test_tls_formats_are_normalized_and_previous_certificate_is_backed_up(self) -> None:
         class TlsRunner(CommandRunner):
+            # Configura el ejecutor de prueba para usar las conversiones TLS del host.
             def __init__(self) -> None:
                 self.mode = "host"
 
+            # Ejecuta las herramientas TLS y simula el reinicio del servicio.
             def run(self, command: list[str], *, input_data: str | None = None, timeout: int = 25) -> CommandResult:
                 if command[:1] == ["systemctl"]:
                     return CommandResult(True, command, "scheduled")
@@ -46,6 +50,7 @@ class ResilienceTests(unittest.TestCase):
                 "WANSIM_TLS_DIR": str(root / "installed"), "WANSIM_ENV_FILE": str(root / "wansim.env"),
                 "WANSIM_TLS_BACKUP_DIR": str(root / "backups"), "WANSIM_HTTPS_MODE": "off",
             }
+            # Codifica los archivos binarios tal como los envía el formulario TLS.
             encode = lambda value: base64.b64encode(value).decode()
             payloads = [
                 {"mode": "pem", "certificate_data": encode(source_cert.read_bytes()), "key_data": encode(source_key.read_bytes()), "password": ""},
@@ -63,6 +68,7 @@ class ResilienceTests(unittest.TestCase):
                 self.assertIn('WANSIM_HTTPS_MODE="pem"', (root / "wansim.env").read_text(encoding="utf-8"))
                 self.assertGreaterEqual(len(list((root / "backups").iterdir())), 1)
 
+    # Daña un respaldo y su archivo de checksum para verificar el aislamiento de errores.
     def test_host_backup_catalog_verifies_checksum_before_restore(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"WANSIM_BACKUP_DIR": directory}):
             archive = Path(directory) / "wansim-2.0.8-prestable.tar.gz"
@@ -77,10 +83,34 @@ class ResilienceTests(unittest.TestCase):
             self.assertTrue(agent.schedule_backup_restore(archive.name)["ok"])
             self.assertFalse(agent.schedule_backup_restore("../outside.tar.gz")["ok"])
 
+            damaged = Path(directory) / "wansim-damaged.tar.gz"
+            damaged.write_bytes(b"backup")
+            Path(f"{damaged}.sha256").write_bytes(b"\xff")
+            catalog = {item["name"]: item for item in agent.backup_catalog()}
+            self.assertFalse(catalog[damaged.name]["integrity"])
+            self.assertEqual(catalog[damaged.name]["size"], damaged.stat().st_size)
+            self.assertTrue(catalog[archive.name]["integrity"])
+            self.assertFalse(agent.schedule_backup_restore(damaged.name)["ok"])
+
             archive.write_bytes(b"altered backup")
-            self.assertFalse(agent.backup_catalog()[0]["integrity"])
+            self.assertFalse(next(item for item in agent.backup_catalog() if item["name"] == archive.name)["integrity"])
             self.assertFalse(agent.schedule_backup_restore(archive.name)["ok"])
 
+    # Daña la estructura de un snapshot y verifica que el estado inicial siga visible.
+    def test_snapshot_catalog_keeps_initial_state_visible_with_a_damaged_neighbor(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repository = ConfigRepository(Path(directory) / "state.db")
+            initial = repository.create_snapshot(None, None, {})
+            damaged = repository.create_snapshot(None, None, {})
+            with repository.connection() as connection:
+                connection.execute("UPDATE snapshots SET config_payload=? WHERE id=?", ("[1]", damaged))
+            catalog = {item["id"]: item for item in repository.list_snapshots()}
+            self.assertEqual(catalog[initial]["topology"], "none")
+            self.assertTrue(catalog[initial]["integrity"])
+            self.assertEqual(catalog[damaged]["topology"], "invalid")
+            self.assertFalse(catalog[damaged]["integrity"])
+
+    # Interrumpe el escritor de SQLite y comprueba la integridad al reabrir la base.
     def test_sqlite_remains_consistent_after_abrupt_writer_stop(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "state.db"
@@ -112,6 +142,19 @@ while True:
             self.assertEqual(reopened.sqlite_integrity(), "ok")
             self.assertGreater(len(reopened.list_audit_events()), 0)
 
+    # Comprueba que cincuenta despliegues más recientes no oculten una reversión pendiente durante el arranque.
+    def test_restart_resumes_confirmation_outside_recent_history(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repository = ConfigRepository(Path(directory) / "state.db")
+            pending = repository.create_deployment("pending", None, [])
+            repository.update_deployment(pending.id, "AWAITING_CONFIRMATION", {})
+            for _ in range(50):
+                repository.create_deployment("newer", None, [])
+            with patch.object(DeploymentService, "_schedule_confirmation_timeout") as schedule:
+                DeploymentService(repository, NetworkAgent(CommandRunner("dry-run")))
+            schedule.assert_called_once_with(pending.id, 0.1)
+
+    # Simula espacio libre crítico y verifica el error de almacenamiento de Doctor.
     def test_doctor_blocks_on_critically_low_disk(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             repository = ConfigRepository(Path(directory) / "state.db")

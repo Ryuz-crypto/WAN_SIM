@@ -27,6 +27,7 @@ SESSION_COOKIE = "wansim_session"
 SESSION_COOKIE_PATH = "/api/v2"
 
 
+# Obtiene la IPv4 del cliente utilizada al calcular la ruta de administración.
 def request_client_ip(request: Request) -> str | None:
     candidate = request.headers.get("X-Forwarded-For", "").split(",", 1)[0].strip()
     candidate = candidate or request.headers.get("X-Real-IP", "").strip()
@@ -37,6 +38,7 @@ def request_client_ip(request: Request) -> str | None:
     return str(parsed) if parsed.version == 4 else None
 
 
+# Comprueba si la solicitud del token llega por el canal HTTPS admitido.
 def github_token_https(request: Request) -> bool:
     behind_managed_tls = os.getenv("WANSIM_HTTPS_MODE") in {"self-signed", "pem", "pfx", "der"}
     return request.url.scheme == "https" or (
@@ -44,6 +46,7 @@ def github_token_https(request: Request) -> bool:
     )
 
 
+# Conecta el repositorio, el agente y los servicios con las rutas de la API.
 def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, telegram_gateway: TelegramGateway | None = None, api_key: str | None = None) -> FastAPI:
     root = data_dir or Path(os.getenv("WANSIM_V2_DATA_DIR", "~/.wansim-v2")).expanduser()
     repository = ConfigRepository(root / "state.db")
@@ -59,6 +62,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
     app.state.telegram = telegram
     app.state.auth = auth
 
+    # Arranca las tareas de reconciliación y de recepción de mensajes.
     @app.on_event("startup")
     def start_background_services() -> None:
         if isinstance(service.agent, RemoteNetworkAgent):
@@ -66,11 +70,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         if os.getenv("WANSIM_TELEGRAM_POLLING", "1") != "0":
             telegram.start_polling()
 
+    # Detiene las tareas en segundo plano durante el cierre de la aplicación.
     @app.on_event("shutdown")
     def stop_background_services() -> None:
         service.stop_reconciliation()
         telegram.stop_polling()
 
+    # Extrae la credencial de sesión de la solicitud entrante.
     def session_token(request: Request) -> str | None:
         value = request.headers.get("Authorization", "")
         if value.lower().startswith("bearer "):
@@ -81,16 +87,19 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             return request.cookies.get(SESSION_COOKIE)
         return None
 
+    # Exige el rol mínimo de la operación y devuelve la identidad autorizada.
     def require_role(request: Request, minimum: UserRole) -> dict:
         identity = getattr(request.state, "identity", None)
         if not identity or not auth.allowed(identity, minimum):
             raise HTTPException(status_code=403, detail=f"Esta operación requiere rol {minimum.value}.")
         return identity
 
+    # Registra quién realizó la operación, su destino y los detalles asociados.
     def audit(request: Request, action: str, target: str, detail: dict | None = None) -> None:
         identity = getattr(request.state, "identity", {"username": "system", "role": "system"})
         repository.audit(identity["username"], identity["role"], action, target, detail)
 
+    # Autentica las solicitudes protegidas mediante clave de operador o sesión.
     @app.middleware("http")
     async def require_api_key(request: Request, call_next):
         path = request.url.path
@@ -107,6 +116,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
                 request.state.identity = identity
         return await call_next(request)
 
+    # Informa de la disponibilidad del servicio y su modo de ejecución.
     @app.get("/health")
     def health() -> dict:
         try:
@@ -115,6 +125,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise HTTPException(status_code=503, detail="El agente de WAN_SIM aún no está disponible.") from None
         return {"ok": True, "version": app.version, "execution_mode": execution_mode, "users_configured": repository.has_users()}
 
+    # Comprueba las credenciales e inicia una sesión para el usuario.
     @app.post("/api/v2/auth/login")
     def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         try:
@@ -138,6 +149,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         repository.audit(result["user"]["username"], result["user"]["role"], "auth.login", "session")
         return result
 
+    # Cierra la sesión identificada por la credencial actual.
     @app.post("/api/v2/auth/logout")
     def logout(request: Request, response: Response) -> dict:
         identity = require_role(request, UserRole.VIEWER)
@@ -147,15 +159,18 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         repository.audit(identity["username"], identity["role"], "auth.logout", "session")
         return {"ok": True}
 
+    # Obtiene la identidad y el rol asociados a la sesión.
     @app.get("/api/v2/auth/me")
     def current_identity(request: Request) -> dict:
         return require_role(request, UserRole.VIEWER)
 
+    # Enumera las cuentas de usuario visibles para administración.
     @app.get("/api/v2/auth/users")
     def list_users(request: Request) -> list[dict]:
         require_role(request, UserRole.ADMIN)
         return repository.list_users()
 
+    # Registra una cuenta de usuario con su rol y credenciales.
     @app.post("/api/v2/auth/users", status_code=status.HTTP_201_CREATED)
     def create_user(payload: UserCreate, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -166,6 +181,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "user.create", user["id"], {"username": user["username"], "role": user["role"]})
         return user
 
+    # Actualiza los atributos de acceso de la cuenta seleccionada.
     @app.patch("/api/v2/auth/users/{user_id}")
     def update_user(user_id: str, payload: UserUpdate, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -180,6 +196,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "user.update", user_id, {"role": user["role"], "enabled": bool(user["enabled"]), "password_rotated": bool(payload.password)})
         return user
 
+    # Elimina la cuenta seleccionada y revoca sus sesiones.
     @app.delete("/api/v2/auth/users/{user_id}")
     def delete_user(user_id: str, request: Request) -> dict:
         identity = require_role(request, UserRole.ADMIN)
@@ -195,6 +212,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "user.delete", user_id, {"username": current["username"], "role": current["role"]})
         return {"ok": True}
 
+    # Verifica la contraseña actual y la sustituye por la nueva.
     @app.post("/api/v2/auth/password")
     def change_password(payload: PasswordChange, request: Request) -> dict:
         identity = require_role(request, UserRole.VIEWER)
@@ -207,14 +225,17 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "user.password_rotate", identity["id"])
         return {"ok": True, "reauthenticate": True}
 
+    # Enumera las interfaces disponibles y su estado.
     @app.get("/api/v2/interfaces")
     def interfaces() -> dict:
         return {"items": service.agent.interfaces(), "execution_mode": service.agent.execution_mode}
 
+    # Reúne los indicadores de red y servicios que muestra el panel de operaciones.
     @app.get("/api/v2/operations/overview")
     def operations_overview() -> dict:
         return operations.overview()
 
+    # Aplica los parámetros de latencia, variación y pérdida a la interfaz seleccionada.
     @app.post("/api/v2/operations/netem")
     def apply_netem(payload: NetemRequest, request: Request) -> dict:
         require_role(request, UserRole.OPERATOR)
@@ -224,11 +245,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "netem.apply", payload.interface, {"delay_ms": payload.delay_ms, "jitter_ms": payload.jitter_ms, "loss_percent": payload.loss_percent})
         return result
 
+    # Enumera las capturas de tráfico disponibles.
     @app.get("/api/v2/operations/captures")
     def list_packet_captures(request: Request) -> list[dict]:
         require_role(request, UserRole.VIEWER)
         return operations.captures()
 
+    # Inicia una captura de tráfico con los límites y filtros solicitados.
     @app.post("/api/v2/operations/captures", status_code=status.HTTP_202_ACCEPTED)
     def start_packet_capture(payload: PacketCaptureRequest, request: Request) -> dict:
         require_role(request, UserRole.OPERATOR)
@@ -238,6 +261,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "pcap.start", result["id"], {"interface": payload.interface, "filter": result.get("filter", "RAW")})
         return result
 
+    # Detiene la captura identificada y conserva su archivo.
     @app.post("/api/v2/operations/captures/{capture_id}/stop")
     def stop_packet_capture(capture_id: str, request: Request) -> dict:
         require_role(request, UserRole.OPERATOR)
@@ -247,6 +271,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "pcap.stop", capture_id)
         return result
 
+    # Elimina la captura seleccionada y sus datos asociados.
     @app.delete("/api/v2/operations/captures/{capture_id}")
     def delete_packet_capture(capture_id: str, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -256,6 +281,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "pcap.delete", capture_id)
         return result
 
+    # Recupera el archivo de captura para descargarlo.
     @app.get("/api/v2/operations/captures/{capture_id}/download")
     def download_packet_capture(capture_id: str, request: Request) -> Response:
         require_role(request, UserRole.VIEWER)
@@ -266,6 +292,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "pcap.download", capture_id, {"size": len(content)})
         return Response(content, media_type="application/vnd.tcpdump.pcap", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
+    # Solicita el reinicio del servicio seleccionado.
     @app.post("/api/v2/operations/services/restart")
     def restart_service(payload: ServiceRestartRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -275,6 +302,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "service.restart", payload.service)
         return result
 
+    # Aplica la operación solicitada a la interfaz indicada.
     @app.post("/api/v2/operations/interfaces/action")
     def interface_action(payload: InterfaceActionRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -284,16 +312,19 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, f"interface.{payload.action}", payload.interface)
         return result
 
+    # Consulta la versión instalada y las publicaciones disponibles.
     @app.get("/api/v2/system/releases")
     def release_status(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
         return operations.release_status()
 
+    # Consulta si hay una credencial de GitHub configurada para las actualizaciones.
     @app.get("/api/v2/system/github-token")
     def github_token_status(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
         return {**service.agent.github_token_status(), "can_set": github_token_https(request)}
 
+    # Guarda el token de GitHub para futuras consultas de versiones.
     @app.put("/api/v2/system/github-token")
     async def set_github_token(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -311,6 +342,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "system.github_token_set", "github")
         return {"configured": True, "can_set": True}
 
+    # Elimina el token guardado para las actualizaciones desde GitHub.
     @app.delete("/api/v2/system/github-token")
     def clear_github_token(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -320,6 +352,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "system.github_token_clear", "github")
         return {"configured": False, "can_set": github_token_https(request)}
 
+    # Programa la instalación de la versión solicitada.
     @app.post("/api/v2/system/update", status_code=status.HTTP_202_ACCEPTED)
     def apply_update(payload: UpdateApplyRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -331,11 +364,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "system.update", payload.version, {"unit": result.get("unit")})
         return result
 
+    # Consulta la configuración y el estado de HTTPS.
     @app.get("/api/v2/system/tls")
     def tls_status(request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
         return operations.tls_status()
 
+    # Valida e instala el material TLS que usará el servicio HTTPS.
     @app.post("/api/v2/system/tls", status_code=status.HTTP_202_ACCEPTED)
     def install_tls(payload: TlsInstallRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -345,10 +380,12 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "system.tls_install", payload.mode, {"restart_scheduled": result.get("restart_scheduled", False)})
         return result
 
+    # Recupera las preferencias visuales del panel.
     @app.get("/api/v2/preferences/appearance", response_model=AppearanceSettings)
     def appearance() -> AppearanceSettings:
         return AppearanceSettings.model_validate(repository.get_setting("appearance") or {})
 
+    # Guarda los cambios de apariencia del panel.
     @app.put("/api/v2/preferences/appearance", response_model=AppearanceSettings)
     def update_appearance(payload: AppearanceSettings, request: Request) -> AppearanceSettings:
         require_role(request, UserRole.ADMIN)
@@ -356,6 +393,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "appearance.update", payload.icon, {"primary": payload.primary, "secondary": payload.secondary, "header": payload.header})
         return payload
 
+    # Comprueba los componentes de WAN_SIM y reúne sus diagnósticos.
     @app.get("/api/v2/operations/doctor")
     def doctor(request: Request) -> dict:
         require_role(request, UserRole.VIEWER)
@@ -380,6 +418,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         report["status"] = "error" if totals["error"] else "warning" if totals["warning"] else "ok"
         return report
 
+    # Guarda la topología recibida como un nuevo borrador.
     @app.post("/api/v2/configurations", response_model=ConfigurationRecord, status_code=status.HTTP_201_CREATED)
     def create_configuration(payload: ConfigurationCreate, request: Request) -> ConfigurationRecord:
         require_role(request, UserRole.OPERATOR)
@@ -387,11 +426,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "configuration.create", created.id, {"name": created.name, "topology": created.config.topology.value})
         return created
 
+    # Enumera las configuraciones guardadas para el operador.
     @app.get("/api/v2/configurations", response_model=list[ConfigurationRecord])
     def list_configurations(request: Request) -> list[ConfigurationRecord]:
         require_role(request, UserRole.VIEWER)
         return repository.list_configurations()
 
+    # Cambia la visibilidad de una configuración inactiva en el panel.
     @app.patch("/api/v2/configurations/{configuration_id}/visibility", response_model=ConfigurationRecord)
     def configuration_visibility(configuration_id: str, payload: ConfigurationVisibilityRequest, request: Request) -> ConfigurationRecord:
         require_role(request, UserRole.OPERATOR)
@@ -404,6 +445,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "configuration.hide" if payload.hidden else "configuration.show", configuration_id, {"name": current.name})
         return updated  # type: ignore[return-value]
 
+    # Elimina la configuración inactiva seleccionada.
     @app.delete("/api/v2/configurations/{configuration_id}")
     def delete_configuration(configuration_id: str, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -419,6 +461,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "configuration.delete", configuration_id, {"name": current.name})
         return {"ok": True}
 
+    # Elimina una configuración inactiva y su historial de recuperación.
     @app.post("/api/v2/configurations/{configuration_id}/purge")
     def purge_configuration(configuration_id: str, payload: ConfigurationPurgeRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -434,6 +477,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "configuration.purge", configuration_id, {"name": current.name, **result})
         return result
 
+    # Recupera una configuración por su identificador.
     @app.get("/api/v2/configurations/{configuration_id}", response_model=ConfigurationRecord)
     def get_configuration(configuration_id: str) -> ConfigurationRecord:
         configuration = repository.get_configuration(configuration_id)
@@ -441,16 +485,19 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise HTTPException(status_code=404, detail="Configuración no encontrada.")
         return configuration
 
+    # Consulta la configuración marcada como activa.
     @app.get("/api/v2/configurations/active/current", response_model=ConfigurationRecord | None)
     def active_configuration() -> ConfigurationRecord | None:
         return repository.active_configuration()
 
+    # Prepara el plan de cambios para la configuración seleccionada.
     @app.post("/api/v2/configurations/{configuration_id}/plan")
     def plan_configuration(configuration_id: str, request: Request) -> dict:
         require_role(request, UserRole.OPERATOR)
         configuration = get_configuration(configuration_id)
         return service.review(configuration, request_client_ip(request))
 
+    # Inicia el despliegue de la configuración elegida.
     @app.post("/api/v2/configurations/{configuration_id}/deploy", response_model=DeploymentRecord)
     def deploy_configuration(configuration_id: str, payload: DeploymentRequest, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.OPERATOR)
@@ -465,6 +512,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "deployment.apply" if payload.apply else "deployment.plan", result.id, {"configuration_id": configuration_id, "status": result.status})
         return result
 
+    # Recupera el estado y los resultados de un despliegue por su identificador.
     @app.get("/api/v2/deployments/{deployment_id}", response_model=DeploymentRecord)
     def get_deployment(deployment_id: str) -> DeploymentRecord:
         deployment = repository.get_deployment(deployment_id)
@@ -472,10 +520,12 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise HTTPException(status_code=404, detail="Despliegue no encontrado.")
         return deployment
 
+    # Enumera los despliegues registrados y sus estados.
     @app.get("/api/v2/deployments", response_model=list[DeploymentRecord])
     def list_deployments() -> list[DeploymentRecord]:
         return repository.list_deployments()
 
+    # Revierte el despliegue al estado guardado antes de aplicarlo.
     @app.post("/api/v2/deployments/{deployment_id}/rollback", response_model=DeploymentRecord)
     def rollback_deployment(deployment_id: str, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.OPERATOR)
@@ -487,6 +537,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "deployment.rollback", deployment_id, {"status": result.status})
         return result
 
+    # Confirma el acceso de administración y cierra el plazo de reversión automática.
     @app.post("/api/v2/deployments/{deployment_id}/confirm", response_model=DeploymentRecord)
     def confirm_management_connectivity(deployment_id: str, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.OPERATOR)
@@ -498,11 +549,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "deployment.confirm", deployment_id)
         return result
 
+    # Enumera los puntos de recuperación y comprueba su integridad.
     @app.get("/api/v2/recovery/snapshots")
     def list_recovery_snapshots(request: Request) -> list[dict]:
         require_role(request, UserRole.VIEWER)
         return repository.list_snapshots()
 
+    # Elimina el snapshot y desvincula los despliegues que lo referenciaban.
     @app.delete("/api/v2/recovery/snapshots/{snapshot_id}")
     def delete_recovery_snapshot(snapshot_id: str, payload: SnapshotDeleteRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -514,6 +567,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "recovery.snapshot_delete", snapshot_id, result)
         return result
 
+    # Comprueba la integridad del snapshot y recupera su estado de red.
     @app.post("/api/v2/recovery/snapshots/{snapshot_id}/restore", response_model=DeploymentRecord)
     def restore_snapshot(snapshot_id: str, payload: RecoveryRequest, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.ADMIN)
@@ -528,6 +582,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "recovery.restore", snapshot_id, {"status": result.status})
         return result
 
+    # Selecciona el snapshot íntegro más reciente para restaurarlo.
     @app.post("/api/v2/recovery/last-known-good", response_model=DeploymentRecord)
     def restore_last_known_good(payload: RecoveryRequest, request: Request) -> DeploymentRecord:
         require_role(request, UserRole.ADMIN)
@@ -540,11 +595,13 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "recovery.last_known_good", result.id, {"status": result.status})
         return result
 
+    # Enumera los respaldos del host con su tamaño, fecha e integridad.
     @app.get("/api/v2/recovery/backups")
     def list_host_backups(request: Request) -> list[dict]:
         require_role(request, UserRole.VIEWER)
         return operations.backups()
 
+    # Inicia la recuperación del host a partir del respaldo seleccionado.
     @app.post("/api/v2/recovery/backups/{backup_name}/restore")
     def restore_host_backup(backup_name: str, payload: RecoveryRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -556,15 +613,18 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "recovery.backup_restore", backup_name, {"unit": result.get("unit")})
         return result
 
+    # Consulta los eventos del registro de auditoría.
     @app.get("/api/v2/audit/events")
     def audit_events(request: Request) -> list[dict]:
         require_role(request, UserRole.VIEWER)
         return repository.list_audit_events()
 
+    # Enumera los bots configurados con sus permisos y estado.
     @app.get("/api/v2/telegram/bots", response_model=list[TelegramBotRecord])
     def list_telegram_bots() -> list[TelegramBotRecord]:
         return repository.list_telegram_bots()
 
+    # Consulta la identidad del bot y los chats detectables mediante Telegram.
     @app.post("/api/v2/telegram/discover")
     def discover_telegram_bot(payload: TelegramDiscoveryRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -575,6 +635,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.discover", result.get("username", "bot"), {"chat_count": len(result.get("chat_ids", []))})
         return result
 
+    # Registra el bot con sus credenciales, permisos y chats autorizados.
     @app.post("/api/v2/telegram/bots", response_model=TelegramBotCreated, status_code=status.HTTP_201_CREATED)
     def create_telegram_bot(payload: TelegramBotCreate, request: Request) -> TelegramBotCreated:
         require_role(request, UserRole.ADMIN)
@@ -586,6 +647,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.create", result.bot.id, {"name": result.bot.name, "permission": result.bot.permission.value})
         return result
 
+    # Actualiza los permisos, chats autorizados o estado del bot.
     @app.patch("/api/v2/telegram/bots/{bot_id}", response_model=TelegramBotRecord)
     def update_telegram_bot(bot_id: str, payload: TelegramBotUpdate, request: Request) -> TelegramBotRecord:
         require_role(request, UserRole.ADMIN)
@@ -595,6 +657,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.update", bot_id, {"enabled": bot.enabled, "permission": bot.permission.value})
         return bot
 
+    # Solicita un envío de prueba al chat autorizado del bot.
     @app.post("/api/v2/telegram/bots/{bot_id}/test")
     def test_telegram_bot(bot_id: str, payload: TelegramDeliveryRequest, request: Request) -> dict:
         require_role(request, UserRole.OPERATOR)
@@ -609,6 +672,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.test", bot_id, {"chat_id": payload.chat_id})
         return result
 
+    # Sincroniza la configuración del webhook del bot con Telegram.
     @app.post("/api/v2/telegram/bots/{bot_id}/sync")
     def sync_telegram_bot(bot_id: str, payload: TelegramWebhookSyncRequest, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -623,6 +687,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.sync", bot_id, {"webhook_url": result.get("webhook_url", "")})
         return result
 
+    # Prepara el bot para recibir actualizaciones por sondeo.
     @app.post("/api/v2/telegram/bots/{bot_id}/polling")
     def enable_telegram_polling(bot_id: str, request: Request) -> dict:
         require_role(request, UserRole.ADMIN)
@@ -635,6 +700,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         audit(request, "telegram.polling", bot_id, {"transport": "polling"})
         return result
 
+    # Valida y procesa una actualización enviada por Telegram al webhook del bot.
     @app.post("/api/v2/telegram/bots/{bot_id}/webhook")
     def telegram_webhook(bot_id: str, update: dict, x_telegram_bot_api_secret_token: str | None = Header(default=None)) -> dict:
         try:

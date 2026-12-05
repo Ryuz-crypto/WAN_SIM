@@ -80,6 +80,7 @@ wansim_log_setup_tmp
 init_logfile
 wansim_log_setup_file
 
+# Coordina la configuración interactiva, la aplicación de la topología y el arranque del panel.
 main() {
     local failure_status
     free_dashboard_port_at_start

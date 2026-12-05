@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Prepara los archivos y contenedores del plano de control.
 install_control_plane() {
   local target="$WANSIM_OPT_DIR/control-plane"
   log_info "Preparando FastAPI, ReactUI y proxy en $target..."

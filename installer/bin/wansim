@@ -10,6 +10,7 @@ source "$SOURCE_DIR/installer/backup.sh"
 source "$SOURCE_DIR/installer/support.sh"
 source "$SOURCE_DIR/installer/update.sh"
 
+# Imprime los modos de operación y las opciones de la línea de comandos.
 usage() {
   cat <<'EOF'
 Uso: sudo wansim COMANDO [argumentos]
@@ -32,8 +33,10 @@ Uso: sudo wansim COMANDO [argumentos]
 EOF
 }
 
+# Detiene la operación si el proceso carece de privilegios de administrador.
 require_cli_root() { [[ "${EUID:-$(id -u)}" -eq 0 ]] || die "Este comando requiere sudo."; }
 
+# Actualiza la configuración que selecciona simulación o aplicación de cambios en el host.
 set_execution_mode() {
   local mode="$1" allow="$2" tmp
   require_cli_root
@@ -47,6 +50,7 @@ set_execution_mode() {
   log_ok "Modo de ejecución actualizado a $mode."
 }
 
+# Muestra la versión y el estado de los servicios instalados.
 show_status() {
   printf 'WAN_SIM %s\n' "$(cat "$WANSIM_ETC_DIR/version" 2>/dev/null || printf unknown)"
   systemctl is-active wansim-agent.service wansim-control-plane.service docker.service 2>/dev/null || true

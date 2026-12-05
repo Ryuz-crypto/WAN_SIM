@@ -16,6 +16,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 class DeploymentService:
+    # Prepara la coordinación de despliegues y recupera los plazos de confirmación pendientes.
     def __init__(self, repository: ConfigRepository, agent: NetworkAgent):
         self.repository = repository
         self.agent = agent
@@ -30,6 +31,7 @@ class DeploymentService:
         self.confirmation_timeout = max(15, int(os.getenv("WANSIM_V2_CONFIRMATION_TIMEOUT", "45")))
         self._resume_confirmation_timers()
 
+    # Inicia el hilo que supervisa la topología activa.
     def start_reconciliation(self) -> None:
         if self._reconcile_thread and self._reconcile_thread.is_alive():
             return
@@ -37,11 +39,13 @@ class DeploymentService:
         self._reconcile_thread = Thread(target=self._reconcile_loop, name="wansim-topology-reconcile", daemon=True)
         self._reconcile_thread.start()
 
+    # Señala el cierre del supervisor y espera a que termine.
     def stop_reconciliation(self) -> None:
         self._reconcile_stop.set()
         if self._reconcile_thread:
             self._reconcile_thread.join(timeout=2)
 
+    # Comprueba periódicamente la topología y registra los problemas detectados.
     def _reconcile_loop(self) -> None:
         last_problem = None
         while not self._reconcile_stop.is_set():
@@ -55,6 +59,7 @@ class DeploymentService:
             last_problem = problem
             self._reconcile_stop.wait(30)
 
+    # Comprueba la topología activa y coordina la reparación con los despliegues en curso.
     def reconcile_active(self) -> dict:
         if not self._deployment_lock.acquire(blocking=False):
             return {"status": "busy"}
@@ -82,9 +87,11 @@ class DeploymentService:
         finally:
             self._deployment_lock.release()
 
+    # Prepara el plan de cambios para la configuración seleccionada.
     def plan(self, configuration: ConfigurationRecord) -> list[dict]:
         return [action.model_dump() for action in self.agent.plan(configuration.config)]
 
+    # Reúne el plan, las diferencias y las comprobaciones previas para revisión del operador.
     def review(self, configuration: ConfigurationRecord, client_ip: str | None = None) -> dict:
         preflight = self.agent.preflight(configuration.config, client_ip)
         protected = preflight.get("protected_interfaces", [])
@@ -97,10 +104,12 @@ class DeploymentService:
             "management_confirmation_phrase": self.management_confirmation_phrase(configuration.id, protected) if protected else "",
         }
 
+    # Inicia el despliegue de la configuración elegida.
     def deploy(self, configuration: ConfigurationRecord, apply: bool, client_ip: str | None = None) -> DeploymentRecord:
         with self._deployment_lock:
             return self._deploy_locked(configuration, apply, client_ip)
 
+    # Aplica el plan bajo bloqueo y registra el éxito o la recuperación tras un fallo.
     def _deploy_locked(self, configuration: ConfigurationRecord, apply: bool, client_ip: str | None) -> DeploymentRecord:
         actions = self.agent.plan(configuration.config)
         active = self.repository.active_configuration()
@@ -155,10 +164,16 @@ class DeploymentService:
             self.repository.deactivate(active.id)
         return self.repository.update_deployment(deployment.id, status, {"mode": self.agent.execution_mode, "error": failure, "conflicts": conflicts, "rollback": rollback, "recovery": recovery})
 
+    # Revierte el despliegue al estado guardado antes de aplicarlo.
     def rollback(self, deployment: DeploymentRecord) -> DeploymentRecord:
         with self._deployment_lock:
-            return self._rollback_locked(deployment)
+            # Dos solicitudes pueden leer el mismo despliegue antes de tomar el bloqueo.
+            current = self.repository.get_deployment(deployment.id)
+            if not current:
+                raise ValueError("Despliegue no encontrado.")
+            return self._rollback_locked(current)
 
+    # Comprueba la integridad del snapshot y recupera su estado de red.
     def restore_snapshot(self, snapshot_id: str) -> DeploymentRecord:
         with self._deployment_lock:
             snapshot = self.repository.get_snapshot(snapshot_id)
@@ -192,19 +207,24 @@ class DeploymentService:
                 "conflicts": conflicts, "cleanup": cleanup, "rollback": restored, "recovery": recovery,
             })
 
+    # Selecciona el snapshot íntegro más reciente para restaurarlo.
     def restore_last_known_good(self) -> DeploymentRecord:
         snapshot = next((item for item in self.repository.list_snapshots(100) if item["integrity"]), None)
         if not snapshot:
             raise LookupError("No existe un snapshot íntegro para recuperar.")
         return self.restore_snapshot(snapshot["id"])
 
+    # Verifica el snapshot y recupera la configuración anterior bajo el bloqueo del despliegue.
     def _rollback_locked(self, deployment: DeploymentRecord, reason: str = "operator") -> DeploymentRecord:
         if deployment.status not in ("APPLIED", "AWAITING_CONFIRMATION"):
             raise ValueError("Sólo se puede revertir un despliegue aplicado o pendiente de confirmación.")
-        self._cancel_confirmation_timer(deployment.id)
         snapshot = self.repository.get_snapshot(self._snapshot_id(deployment))
         if not snapshot:
             raise ValueError("El despliegue no tiene un snapshot recuperable.")
+        # Validar antes de cancelar el temporizador o tocar la red del host.
+        if not self.repository.snapshot_integrity(snapshot):
+            raise ValueError("El checksum del snapshot no coincide; reversión bloqueada.")
+        self._cancel_confirmation_timer(deployment.id)
         current_actions = [CommandAction.model_validate(action) for action in deployment.plan]
         previous_id = snapshot["configuration_id"]
         previous = self.repository.get_configuration(previous_id) if previous_id else None
@@ -221,6 +241,7 @@ class DeploymentService:
             self.repository.deactivate(deployment.configuration_id)
         return self.repository.update_deployment(deployment.id, status, {"mode": self.agent.execution_mode, "reason": reason, "conflicts": conflicts, "cleanup": cleanup, "rollback": restored, "recovery": recovery})
 
+    # Confirma el acceso de administración y cierra el plazo de reversión automática.
     def confirm_management(self, deployment: DeploymentRecord) -> DeploymentRecord:
         with self._deployment_lock:
             current = self.repository.get_deployment(deployment.id)
@@ -231,19 +252,23 @@ class DeploymentService:
             result["management_confirmed_at"] = datetime.now(timezone.utc).isoformat()
             return self.repository.update_deployment(current.id, "APPLIED", result)
 
+    # Programa la reversión si el operador deja vencer el plazo de confirmación.
     def _schedule_confirmation_timeout(self, deployment_id: str, delay: float | None = None) -> None:
         timer = Timer(self.confirmation_timeout if delay is None else max(0.1, delay), self._expire_confirmation, args=(deployment_id,))
         timer.daemon = True
         self._confirmation_timers[deployment_id] = timer
         timer.start()
 
+    # Retira y cancela el temporizador asociado al despliegue.
     def _cancel_confirmation_timer(self, deployment_id: str) -> None:
         timer = self._confirmation_timers.pop(deployment_id, None)
         if timer:
             timer.cancel()
 
+    # Revierte un despliegue que aún espera confirmación cuando vence su plazo.
     def _expire_confirmation(self, deployment_id: str) -> None:
         with self._deployment_lock:
+            self._cancel_confirmation_timer(deployment_id)
             deployment = self.repository.get_deployment(deployment_id)
             if deployment and deployment.status == "AWAITING_CONFIRMATION":
                 try:
@@ -253,11 +278,10 @@ class DeploymentService:
                     result.update({"reason": "management-confirmation-timeout", "rollback_error": str(error)})
                     self.repository.update_deployment(deployment.id, "ROLLBACK_FAILED", result)
 
+    # Reconstruye los temporizadores pendientes al iniciar el plano de control.
     def _resume_confirmation_timers(self) -> None:
         now = datetime.now(timezone.utc)
-        for deployment in self.repository.list_deployments(50):
-            if deployment.status != "AWAITING_CONFIRMATION":
-                continue
+        for deployment in self.repository.pending_confirmations():
             try:
                 deadline = datetime.fromisoformat(str(deployment.result["confirmation_deadline"]))
                 delay = (deadline - now).total_seconds()
@@ -265,10 +289,12 @@ class DeploymentService:
                 delay = 0.1
             self._schedule_confirmation_timeout(deployment.id, delay)
 
+    # Compone la frase que identifica el despliegue y las interfaces de administración afectadas.
     @staticmethod
     def management_confirmation_phrase(configuration_id: str, interfaces: list[str]) -> str:
         return f"RIESGO {','.join(sorted(interfaces))} {configuration_id}"
 
+    # Resume qué elementos de la topología se agregarán o retirarán.
     def _comparison(self, configuration: ConfigurationRecord) -> dict:
         active = self.repository.active_configuration()
         current = self._configuration_summary(active) if active else ["Sin configuración activa"]
@@ -281,6 +307,7 @@ class DeploymentService:
             changes.append("La topología propuesta coincide con la configuración activa.")
         return {"current_name": active.name if active else "Sin configuración activa", "proposed_name": configuration.name, "current": current, "proposed": proposed, "changes": changes}
 
+    # Convierte una configuración en líneas legibles para comparar topologías.
     @staticmethod
     def _configuration_summary(configuration: ConfigurationRecord) -> list[str]:
         config = configuration.config
@@ -295,6 +322,7 @@ class DeploymentService:
             items.append(f"Red LAN {index}: {config.l3.segment}.{link.base_octet}.0/24")
         return items
 
+    # Reaplica y verifica la topología anterior durante la recuperación.
     def _recover_previous(self, previous: ConfigurationRecord | None) -> list[dict]:
         if not previous:
             return []
@@ -305,10 +333,12 @@ class DeploymentService:
         except ApplyError as error:
             return [*error.outcome.results, {"id": "recovery", "ok": False, "output": str(error)}]
 
+    # Indica si todos los pasos informaron éxito de forma explícita.
     @staticmethod
     def _results_ok(results: list[dict]) -> bool:
         return all(result.get("ok") is True for result in results)
 
+    # Consulta el vínculo interno entre el despliegue y su snapshot.
     def _snapshot_id(self, deployment: DeploymentRecord) -> str:
         # DeploymentRecord intentionally exposes no storage columns beyond API data.
         with self.repository.connection() as connection:

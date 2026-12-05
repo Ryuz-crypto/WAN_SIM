@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
+// Prueba en el navegador los controles y el envío de parámetros del panel integrado.
 async function main() {
   const source = fs.readFileSync(path.join(__dirname, '..', 'lib', 'dashboard.sh'), 'utf8');
   const html = source.split('REACTUI_STAGE_TEMPLATE=r"""')[1].split('"""')[0];

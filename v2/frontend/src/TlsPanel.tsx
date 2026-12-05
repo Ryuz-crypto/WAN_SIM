@@ -6,6 +6,7 @@ import type { TlsStatus } from './types'
 type Props = { onNotice: (message: string) => void }
 type Mode = 'pem' | 'pem-bundle' | 'pfx' | 'der'
 
+// Lee un archivo del formulario y lo codifica en base64 para la API.
 async function fileBase64(file: File | null) {
   if (!file) return ''
   if (file.size > 3_000_000) throw new Error(`${file.name} excede el límite de 3 MB.`)
@@ -15,6 +16,7 @@ async function fileBase64(file: File | null) {
   return btoa(binary)
 }
 
+// Muestra el estado HTTPS y el formulario de instalación de certificados.
 export function TlsPanel({ onNotice }: Props) {
   const [status, setStatus] = useState<TlsStatus | null>(null)
   const [mode, setMode] = useState<Mode>('pem')
@@ -23,11 +25,13 @@ export function TlsPanel({ onNotice }: Props) {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
+  // Consulta el estado TLS después de cargar o modificar el certificado.
   const refresh = async () => {
     try { setStatus(await api.tlsStatus()) }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo consultar TLS.') }
   }
   useEffect(() => { void refresh() }, [])
+  // Envía el material de certificado y la confirmación de instalación.
   const install = async () => {
     if (!certificate) return
     setBusy(true)

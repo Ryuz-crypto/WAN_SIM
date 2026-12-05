@@ -5,20 +5,24 @@ import type { DoctorReport, UserRole } from './types'
 
 type Props = { role: UserRole; onNotice: (message: string) => void; onChanged: () => void }
 
+// Presenta los diagnósticos del sistema y sus acciones de recuperación.
 export function DoctorPanel({ role, onNotice, onChanged }: Props) {
   const [report, setReport] = useState<DoctorReport | null>(null)
   const [busyService, setBusyService] = useState('')
+  // Solicita un informe actualizado de diagnóstico.
   const refresh = async () => {
     try { setReport(await api.doctor()) }
     catch (error) { onNotice(error instanceof Error ? error.message : 'No se pudo ejecutar Doctor.') }
   }
   useEffect(() => { void refresh() }, [])
+  // Solicita el reinicio del servicio seleccionado.
   const restart = async (service: string) => {
     setBusyService(service)
     try { await api.restart(service); onNotice(`${service} recibió la orden de reinicio.`); await refresh(); onChanged() }
     catch (error) { onNotice(error instanceof Error ? error.message : `No se pudo reiniciar ${service}.`) }
     finally { setBusyService('') }
   }
+  // Descarga el informe de diagnóstico mostrado en el panel.
   const download = () => {
     if (!report) return
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
