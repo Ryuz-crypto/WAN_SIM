@@ -15,6 +15,7 @@ usage() {
   cat <<'EOF'
 Uso: sudo wansim COMANDO [argumentos]
 
+  scenario run|status|cancel    Ejecuta y evalúa escenarios WAN
   status                         Estado resumido
   start|stop|restart             Control de servicios
   doctor [--export RUTA]         Diagnóstico sin secretos
@@ -59,6 +60,7 @@ show_status() {
 
 command="${1:-help}"; shift || true
 case "$command" in
+  scenario) PYTHONPATH="$SOURCE_DIR/v2/backend" exec python3 -m wansim_v2.scenario_cli "$@" ;;
   status) show_status ;;
   start) require_cli_root; systemctl start wansim-agent.service wansim-control-plane.service ;;
   stop) require_cli_root; systemctl stop wansim-control-plane.service wansim-agent.service ;;

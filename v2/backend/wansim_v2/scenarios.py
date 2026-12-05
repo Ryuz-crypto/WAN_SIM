@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock, Timer
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -57,10 +58,18 @@ class ScenarioProfile(BaseModel):
         return self
 
 
+class ScenarioRunRequest(BaseModel):
+    profile: ScenarioProfile
+    run_id: UUID
+    expected_mode: Literal["dry-run", "host"]
+
+
 class ScenarioStart(BaseModel):
     profile: ScenarioProfile
     actor: str
     client_ip: str | None = None
+    run_id: UUID | None = None
+    expected_mode: Literal["dry-run", "host"] | None = None
 
 
 class ScenarioConflict(RuntimeError):
@@ -195,14 +204,25 @@ class ScenarioRunner:
                 args.extend(["seed", match[6]])
         return {"boot_id": self._boot_id(), "ifindex": index, "qdisc": original, "args": args}
 
-    def start(self, profile_id: UUID, profile: ScenarioProfile, actor: str, client_ip: str | None) -> dict:
+    def start(
+        self, profile_id: UUID | None, profile: ScenarioProfile, actor: str, client_ip: str | None,
+        *, run_id: UUID | None = None, expected_mode: str | None = None,
+    ) -> dict:
         """Reserva la interfaz y guarda el punto de recuperación antes de aplicar la primera fase."""
         with self.lock:
+            mode = self.agent.execution_mode
+            if expected_mode and mode != expected_mode:
+                raise ScenarioConflict(f"El agente está en {mode}. La CLI solicitó {expected_mode}.")
+            if run_id and (self.directory / f"{run_id}.json").exists():
+                previous = self.get(run_id)
+                if previous["profile"] != profile.model_dump() or previous["actor"] != actor or previous["mode"] != mode:
+                    raise ScenarioConflict("El identificador ya pertenece a otra ejecución.")
+                return previous
             self.ensure_idle()
             baseline = self._capture_baseline(profile.interface, client_ip)
             run = {
-                "id": str(uuid4()), "profile_id": str(profile_id), "profile": profile.model_dump(),
-                "actor": actor, "mode": self.agent.execution_mode, "status": "RUNNING",
+                "id": str(run_id or uuid4()), "profile_id": str(profile_id) if profile_id else None, "profile": profile.model_dump(),
+                "actor": actor, "mode": mode, "status": "RUNNING",
                 "created_at": timestamp(), "finished_at": None, "phase_index": None,
                 "phases": [], "error": None, "baseline": baseline,
             }

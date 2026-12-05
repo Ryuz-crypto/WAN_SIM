@@ -93,7 +93,7 @@ export type ScenarioDraft = { name: string; interface: string; phases: ScenarioP
 export type ScenarioProfile = ScenarioDraft & { id: string }
 export type ScenarioRun = {
   id: string
-  profile_id: string
+  profile_id: string | null
   profile: ScenarioDraft
   actor: string
   mode: 'dry-run' | 'host'
