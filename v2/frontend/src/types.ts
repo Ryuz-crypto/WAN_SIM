@@ -105,3 +105,21 @@ export type ScenarioRun = {
   error: string | null
   recovery_error?: string
 }
+
+
+export type ScenarioMetrics = {
+  samples: number
+  rtt_p95_ms: number | null
+  loss_percent: number | null
+  http_availability_percent: number | null
+}
+export type ScenarioReport = {
+  run_id: string
+  result: string
+  metrics: ScenarioMetrics
+  phases: Array<ScenarioMetrics & { index: number; name: string }>
+  recovery_seconds: number | null
+  recovery_status: string
+  unattributed_samples: number
+  criteria: Array<{ criterion: string; limit: number; value: number | null; passed: boolean | null }>
+}

@@ -105,7 +105,7 @@ class ScenarioRunner:
     @staticmethod
     def _public(run: dict) -> dict:
         """Oculta el estado interno de tc y la identidad del dispositivo."""
-        return {key: value for key, value in run.items() if key != "baseline"}
+        return {**{key: value for key, value in run.items() if key != "baseline"}, "observed_at": timestamp()}
 
     def list(self) -> list[dict]:
         """Devuelve las últimas 50 ejecuciones guardadas en el agente."""

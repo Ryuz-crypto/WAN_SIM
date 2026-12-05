@@ -17,10 +17,10 @@ if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
   apt-get install -y --no-install-recommends \
-    ca-certificates iproute2 iptables procps python3 python3-pip
+    ca-certificates iproute2 iptables iputils-ping procps python3 python3-pip
 elif command -v dnf >/dev/null 2>&1; then
   dnf install -y \
-    ca-certificates iproute iproute-tc procps-ng python3 python3-pip
+    ca-certificates iproute iproute-tc iputils procps-ng python3 python3-pip
   dnf install -y iptables || dnf install -y iptables-nft
   dnf clean all
 else
@@ -32,4 +32,5 @@ python3 -m pip install --disable-pip-version-check --no-cache-dir --only-binary=
   --target /tmp/wansim-integration-deps -r "$workspace/v2/agent/requirements.txt"
 
 export PYTHONPATH="$workspace/v2/backend:/tmp/wansim-integration-deps"
-exec python3 "$workspace/v2/integration/host_apply.py"
+python3 "$workspace/v2/integration/host_apply.py"
+exec python3 "$workspace/v2/integration/scenario_measurement.py"

@@ -1,6 +1,6 @@
 import type {
   AppearanceSettings, AuditEvent, ConfigPayload, Configuration, Deployment, DoctorReport, GitHubTokenStatus, Identity, Overview, PacketCapture, PlanReview, ReleaseStatus, TlsStatus,
-  HostBackup, RecoverySnapshot, ScenarioDraft, ScenarioProfile, ScenarioRun, TelegramBot, TelegramBotCreated, TelegramDiscovery, TelegramPermission, User, UserRole,
+  HostBackup, RecoverySnapshot, ScenarioDraft, ScenarioProfile, ScenarioReport, ScenarioRun, TelegramBot, TelegramBotCreated, TelegramDiscovery, TelegramPermission, User, UserRole,
 } from './types'
 
 let operatorKey = ''
@@ -127,6 +127,10 @@ export const api = {
   startScenario: (id: string) => request<ScenarioRun>(`/api/v2/scenario-runs/${id}`, { method: 'POST' }),
   // Cancela la ejecución o reintenta recuperar su cola.
   cancelScenario: (id: string) => request<ScenarioRun>(`/api/v2/scenario-runs/${id}/cancel`, { method: 'POST' }),
+  // Consulta las métricas y los criterios de una ejecución.
+  scenarioReport: (id: string) => request<ScenarioReport>(`/api/v2/scenario-runs/${id}/report`),
+  // Descarga el informe con el nombre asignado por la API.
+  downloadScenarioReport: (id: string, format: 'json' | 'csv') => download(`/api/v2/scenario-runs/${id}/report.${format}`),
   // Consulta la versión instalada y las publicaciones disponibles.
   releases: () => request<ReleaseStatus>('/api/v2/system/releases'),
   // Consulta si hay una credencial de GitHub configurada para las actualizaciones.
