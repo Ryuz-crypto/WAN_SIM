@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
-import type { NetworkInterface, ScenarioDraft, ScenarioPhase, ScenarioProfile, ScenarioRun } from './types'
+import type { NetworkInterface, ScenarioDraft, ScenarioPhase, ScenarioProfile, ScenarioReport, ScenarioRun } from './types'
 
 type Props = {
   interfaces: NetworkInterface[]
@@ -38,6 +38,7 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
   const [editing, setEditing] = useState('')
   const [busy, setBusy] = useState(false)
   const [runsError, setRunsError] = useState('')
+  const [report, setReport] = useState<ScenarioReport | null>(null)
   const active = runs.some(run => run.status === 'RUNNING' || run.status === 'RECOVERY_PENDING')
 
   useEffect(() => {
@@ -98,6 +99,18 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
     finally { setBusy(false) }
   }
 
+  // Consulta el informe más reciente y mantiene el historial de ejecuciones visible.
+  async function showReport(id: string) {
+    try { setReport(await api.scenarioReport(id)) }
+    catch (error) { onNotice(String(error)) }
+  }
+
+  // Solicita el archivo pasando por la autenticación habitual de la API.
+  async function exportReport(id: string, format: 'json' | 'csv') {
+    try { await api.downloadScenarioReport(id, format) }
+    catch (error) { onNotice(String(error)) }
+  }
+
   return <div className="workspace">
     <section className="panel full">
       <div className="panel-heading"><h1>Escenarios WAN</h1><span>{mode === 'host' ? 'Aplicación real' : 'Simulación'}</span></div>
@@ -145,6 +158,7 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
           <strong>{run.profile.name}</strong>
           <span>{run.profile.interface} · {statusLabels[run.status]} · {run.mode}</span>
           {run.phase_index !== null && <span>{run.profile.phases[run.phase_index]?.name}</span>}
+          <button className="secondary-button compact" onClick={() => void showReport(run.id)}>Informe</button>
           {canOperate && (run.status === 'RUNNING' || run.status === 'RECOVERY_PENDING') &&
             <button className="secondary-button compact" disabled={busy} onClick={() => void control(run.id, true)}>
               {run.status === 'RUNNING' ? 'Cancelar' : 'Reintentar recuperación'}
@@ -153,6 +167,27 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
         {(run.recovery_error || run.error) && <p>{run.recovery_error || run.error}</p>}
         <time dateTime={run.created_at}>{new Date(run.created_at).toLocaleString()}</time>
       </article>)}
+      {report && <section aria-label="Informe de escenario">
+        <div className="button-row">
+          <h3>Informe · {runs.find(run => run.id === report.run_id)?.profile.name}</h3>
+          <button className="secondary-button compact" onClick={() => void showReport(report.run_id)}>Actualizar</button>
+          <button className="secondary-button compact" onClick={() => void exportReport(report.run_id, 'json')}>Exportar JSON</button>
+          <button className="secondary-button compact" onClick={() => void exportReport(report.run_id, 'csv')}>Exportar CSV</button>
+          <button className="secondary-button compact" onClick={() => setReport(null)}>Cerrar</button>
+        </div>
+        <p>Resultado {report.result} · Recuperación {report.recovery_seconds?.toFixed(2) ?? report.recovery_status}{report.recovery_seconds === null ? '' : ' s'}</p>
+        <div className="table-wrap"><table>
+          <thead><tr><th>Fase</th><th>Muestras</th><th>RTT p95 (ms)</th><th>Pérdida ICMP (%)</th><th>Disponibilidad HTTP (%)</th></tr></thead>
+          <tbody>{report.phases.map(phase => <tr key={phase.index}>
+            <th scope="row">{phase.name}</th><td>{phase.samples}</td><td>{phase.rtt_p95_ms?.toFixed(2) ?? '—'}</td>
+            <td>{phase.loss_percent?.toFixed(2) ?? '—'}</td><td>{phase.http_availability_percent?.toFixed(2) ?? '—'}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p>Muestras sin fase atribuida {report.unattributed_samples}</p>
+        {report.criteria.length > 0 && <ul>{report.criteria.map(item => <li key={item.criterion}>
+          {item.criterion} {item.limit} · Medido {item.value?.toFixed(2) ?? '—'} · {item.passed === null ? 'Sin datos' : item.passed ? 'Cumple' : 'Incumple'}
+        </li>)}</ul>}
+      </section>}
     </section>
   </div>
 }

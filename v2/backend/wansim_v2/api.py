@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import os
 from datetime import datetime
 from ipaddress import ip_address
@@ -23,6 +25,7 @@ from .operations import OperationsService
 from .repository import ConfigRepository
 from .security import ApiKeyGuard
 from .service import DeploymentService
+from .scenario_reports import CollectorRegistration, ReportConflict, SampleBatch, build_report
 from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioRunner
 from .telegram import TelegramGateway, TelegramService
 
@@ -346,6 +349,69 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise HTTPException(status_code=503, detail=str(error)) from error
         audit(request, "scenario.cancel", str(run_id), {"status": run["status"]})
         return run
+
+    @app.put("/api/v2/scenario-runs/{run_id}/collector")
+    def register_collector(run_id: UUID, payload: CollectorRegistration, request: Request) -> dict:
+        """Asocia al escenario un colector y sus criterios de aprobación."""
+        require_role(request, UserRole.OPERATOR)
+        run = get_scenario_run(run_id, request)
+        if run["mode"] != "host" or run["status"] != "RUNNING":
+            raise HTTPException(status_code=409, detail="La medición requiere un escenario activo en modo host.")
+        index = payload.recovery_phase_index
+        if index is not None and index >= len(run["profile"]["phases"]):
+            raise HTTPException(status_code=422, detail="La fase de recuperación no existe.")
+        try:
+            repository.register_scenario_collector(str(run_id), str(payload.collector_id), payload.model_dump(exclude={"collector_id"}))
+        except ReportConflict as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"collector_id": str(payload.collector_id)}
+
+    @app.post("/api/v2/scenario-runs/{run_id}/samples", status_code=204)
+    def submit_scenario_samples(run_id: UUID, payload: SampleBatch, request: Request) -> Response:
+        """Recibe muestras medidas por el cliente sin iniciar tráfico desde la API."""
+        require_role(request, UserRole.OPERATOR)
+        run = get_scenario_run(run_id, request)
+        for item in payload.samples:
+            if item.phase_index is None:
+                continue
+            if item.phase_index >= len(run["phases"]):
+                raise HTTPException(status_code=422, detail="La fase indicada aún no se ha ejecutado.")
+            if item.phase_elapsed_seconds > run["profile"]["phases"][item.phase_index]["duration_seconds"]:
+                raise HTTPException(status_code=422, detail="La muestra está fuera del intervalo de su fase.")
+        try:
+            repository.add_scenario_samples(str(run_id), str(payload.collector_id), [item.model_dump() for item in payload.samples])
+        except ReportConflict as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return Response(status_code=204)
+
+    @app.get("/api/v2/scenario-runs/{run_id}/report")
+    def scenario_report(run_id: UUID, request: Request) -> dict:
+        """Resume las métricas ICMP, HTTP y de recuperación de la ejecución."""
+        run = get_scenario_run(run_id, request)
+        registration, samples = repository.scenario_measurements(str(run_id))
+        return build_report(run, registration, samples)
+
+    @app.get("/api/v2/scenario-runs/{run_id}/report.json")
+    def scenario_report_json(run_id: UUID, request: Request) -> JSONResponse:
+        """Descarga una copia del informe completo en JSON."""
+        return JSONResponse(scenario_report(run_id, request), headers={
+            "Content-Disposition": f'attachment; filename="scenario-{run_id}.json"',
+        })
+
+    @app.get("/api/v2/scenario-runs/{run_id}/report.csv")
+    def scenario_report_csv(run_id: UUID, request: Request) -> Response:
+        """Exporta las métricas de cada fase y el resultado global en CSV."""
+        report = scenario_report(run_id, request)
+        fields = ["index", "name", "samples", "rtt_p95_ms", "loss_percent", "http_availability_percent", "recovery_seconds", "result"]
+        output = io.StringIO(newline="")
+        writer = csv.DictWriter(output, fields)
+        writer.writeheader()
+        writer.writerow({"name": "Total", **report["metrics"], "recovery_seconds": report["recovery_seconds"], "result": report["result"]})
+        for phase in report["phases"]:
+            if phase["name"].lstrip().startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+                phase["name"] = "'" + phase["name"]
+            writer.writerow(phase)
+        return Response(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="scenario-{run_id}.csv"'})
 
     # Enumera las capturas de tráfico disponibles.
     @app.get("/api/v2/operations/captures")

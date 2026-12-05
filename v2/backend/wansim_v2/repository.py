@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .models import ConfigurationRecord, DeploymentRecord, TelegramBotRecord, TelegramBotUpdate, TopologyConfig
 from .security import SecretBox
+from .scenario_reports import ReportConflict
 
 
 # Devuelve la fecha y hora UTC en formato ISO para los registros persistentes.
@@ -80,6 +81,13 @@ class ConfigRepository:
                 );
                 CREATE TABLE IF NOT EXISTS scenario_profiles (
                   id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS scenario_collectors (
+                  run_id TEXT PRIMARY KEY, collector_id TEXT NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS scenario_samples (
+                  run_id TEXT NOT NULL, sequence INTEGER NOT NULL, payload TEXT NOT NULL,
+                  PRIMARY KEY (run_id, sequence)
                 );
                 CREATE TABLE IF NOT EXISTS settings (
                   key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -551,3 +559,38 @@ class ConfigRepository:
                 if updated.rowcount != 1:
                     raise LookupError("Perfil no encontrado.")
         return {"id": profile_id, **payload}
+
+
+    def register_scenario_collector(self, run_id: str, collector_id: str, payload: dict) -> None:
+        """Reserva la ejecución para un colector y acepta reintentos idénticos."""
+        encoded = json.dumps(payload, sort_keys=True)
+        with self.connection() as connection:
+            connection.execute(
+                "INSERT OR IGNORE INTO scenario_collectors VALUES (?, ?, ?)",
+                (run_id, collector_id, encoded),
+            )
+            row = connection.execute("SELECT * FROM scenario_collectors WHERE run_id=?", (run_id,)).fetchone()
+            if row["collector_id"] != collector_id or row["payload"] != encoded:
+                raise ReportConflict("Ya existe un colector con otra configuración para esta ejecución.")
+
+    def add_scenario_samples(self, run_id: str, collector_id: str, samples: list[dict]) -> None:
+        """Guarda el lote en una transacción y verifica los reintentos por secuencia."""
+        with self.connection() as connection:
+            row = connection.execute("SELECT collector_id FROM scenario_collectors WHERE run_id=?", (run_id,)).fetchone()
+            if not row or row["collector_id"] != collector_id:
+                raise ReportConflict("El colector no está registrado para esta ejecución.")
+            for sample in samples:
+                key = (run_id, sample["sequence"])
+                encoded = json.dumps(sample, sort_keys=True)
+                result = connection.execute("INSERT OR IGNORE INTO scenario_samples VALUES (?, ?, ?)", (*key, encoded))
+                if result.rowcount == 0:
+                    row = connection.execute("SELECT payload FROM scenario_samples WHERE run_id=? AND sequence=?", key).fetchone()
+                    if row["payload"] != encoded:
+                        raise ReportConflict("Ya se recibió una muestra distinta con la misma secuencia.")
+
+    def scenario_measurements(self, run_id: str) -> tuple[dict | None, list[dict]]:
+        """Lee la configuración de evaluación y las muestras en el orden del colector."""
+        with self.connection() as connection:
+            settings = connection.execute("SELECT payload FROM scenario_collectors WHERE run_id=?", (run_id,)).fetchone()
+            rows = connection.execute("SELECT payload FROM scenario_samples WHERE run_id=? ORDER BY sequence", (run_id,)).fetchall()
+        return (json.loads(settings["payload"]) if settings else None, [json.loads(row["payload"]) for row in rows])
