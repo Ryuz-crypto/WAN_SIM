@@ -64,8 +64,11 @@ def run_scenario(api: ScenarioAPI, args: argparse.Namespace) -> tuple[dict, int]
     for name in thresholds:
         if not 0 <= thresholds[name] < float("inf") or name.endswith("percent") and thresholds[name] > 100:
             raise ValueError(f"Umbral fuera de rango: {name}.")
+    phases = profile.get("phases")
+    if not isinstance(phases, list) or not phases:
+        raise ValueError("El escenario debe incluir una lista de fases.")
     recovery = args.recovery_phase
-    if recovery is not None and not 0 <= recovery < len(profile.get("phases", [])):
+    if recovery is not None and not 0 <= recovery < len(phases):
         raise ValueError("La fase de recuperación no existe.")
 
     run_id = uuid4()
@@ -83,7 +86,8 @@ def run_scenario(api: ScenarioAPI, args: argparse.Namespace) -> tuple[dict, int]
         if report["result"] == "INCOMPLETE":
             return report, 2
         return report, 0 if report["result"] in {"PASS", "MEASURED"} else 1
-    except (KeyboardInterrupt, OSError, RuntimeError, ValueError) as error:
+    except (KeyboardInterrupt, Exception) as error:
+        # Cualquier fallo tras iniciar la prueba debe restaurar la cola antes de salir con 2.
         # El ID se conoce incluso si se perdió la respuesta de inicio.
         if run is not None or isinstance(error, (KeyboardInterrupt, OSError)) or getattr(error, "status", 0) == 503:
             restored = cancel_and_wait(api, run_id, initial_request_uncertain=run is None)
@@ -127,8 +131,9 @@ def main() -> int:
             payload, code = cancel_and_wait(api, args.run_id), 0
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return code
-    except (KeyboardInterrupt, OSError, ValueError, RuntimeError) as error:
-        print(str(error) or "Operación interrumpida.", file=sys.stderr)
+    except (KeyboardInterrupt, Exception) as error:
+        # Un error inesperado nunca debe confundirse con un umbral incumplido (código 1).
+        print(str(error) or type(error).__name__ or "Operación interrumpida.", file=sys.stderr)
         return 2
 
 

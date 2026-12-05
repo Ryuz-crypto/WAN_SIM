@@ -6,7 +6,7 @@ Cada entrega se valida en una PR antes de integrarla en `main`.
 |---|---|
 | [1](https://github.com/Ryuz-crypto/WAN_SIM/pull/11) | Perfiles por fases, ejecución en ReactUI, historial y recuperación de Netem. |
 | [2](https://github.com/Ryuz-crypto/WAN_SIM/pull/12) | Cliente de medición, RTT ICMP, pérdida, disponibilidad HTTP y exportación JSON/CSV. |
-| 3 | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
+| [3](https://github.com/Ryuz-crypto/WAN_SIM/pull/13) | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
 | 4 | Ancho de banda, pérdida en ráfagas y parámetros por sentido. |
 
 ## Entrega 1. Escenarios por fases
@@ -49,4 +49,4 @@ wansim scenario cancel ID_EJECUCION --url https://wansim.lab
 
 Configura `WANSIM_API_KEY` como secreto del runner y `WANSIM_URL` si prefieres omitir `--url`. En un runner remoto sin instalador, usa `PYTHONPATH=v2/backend python3 -m wansim_v2.scenario_cli` con los mismos subcomandos. Ejecuta las sondas desde una ubicación que atraviese el enlace de laboratorio. Si omites `--apply`, el agente debe estar en `dry-run` y la ejecución devuelve su estado sin mediciones.
 
-La CLI devuelve `0` si termina y cumple los criterios, `1` si algún umbral falla o faltan datos, y `2` ante errores de configuración, ejecución o restauración. Al recibir SIGINT o SIGTERM solicita cancelar la ejecución y espera la confirmación de restauración. La matriz Linux comprueba los códigos de salida de una prueba aprobada y otra fallida, y confirma que la cola anterior se restaura tras cancelar.
+La CLI devuelve `0` si termina y cumple los criterios, `1` si algún umbral falla o faltan datos, y `2` ante errores de configuración, ejecución o restauración, incluidos los errores inesperados del cliente: en ese caso también solicita la cancelación si la ejecución ya había iniciado. Al recibir SIGINT o SIGTERM solicita cancelar la ejecución y espera la confirmación de restauración. La matriz Linux comprueba los códigos de salida de una prueba aprobada y otra fallida, y confirma que la cola anterior se restaura tras cancelar.
