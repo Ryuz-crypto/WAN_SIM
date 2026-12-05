@@ -28,13 +28,15 @@ def ip(*args: str, **options):
 def wait_for_api(client: ScenarioAPI) -> None:
     """Espera al plano de control mientras arranca el agente por socket Unix."""
     deadline = time.monotonic() + 20
+    last_error = None
     while time.monotonic() < deadline:
         try:
             client.request("/scenario-runs")
             return
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError) as error:
+            last_error = error
             time.sleep(0.2)
-    raise RuntimeError("El plano de control no respondió.")
+    raise RuntimeError(f"El plano de control no respondió: {last_error}")
 
 
 def stop_process(process: subprocess.Popen) -> None:

@@ -5,7 +5,7 @@ Cada entrega se valida en una PR antes de integrarla en `main`.
 | Entrega | Alcance |
 |---|---|
 | [1](https://github.com/Ryuz-crypto/WAN_SIM/pull/11) | Perfiles por fases, ejecución en ReactUI, historial y recuperación de Netem. |
-| 2 | Cliente de medición, RTT ICMP, pérdida, disponibilidad HTTP y exportación JSON/CSV. |
+| [2](https://github.com/Ryuz-crypto/WAN_SIM/pull/12) | Cliente de medición, RTT ICMP, pérdida, disponibilidad HTTP y exportación JSON/CSV. |
 | 3 | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
 | 4 | Ancho de banda, pérdida en ráfagas y parámetros por sentido. |
 

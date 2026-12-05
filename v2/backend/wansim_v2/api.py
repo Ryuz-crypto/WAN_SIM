@@ -7,6 +7,7 @@ from datetime import datetime
 from ipaddress import ip_address
 from pathlib import Path
 from threading import Lock
+from typing import Optional
 from uuid import UUID
 
 from fastapi import FastAPI, Header, HTTPException, Request, status
@@ -654,7 +655,7 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         return configuration
 
     # Consulta la configuración marcada como activa.
-    @app.get("/api/v2/configurations/active/current", response_model=ConfigurationRecord | None)
+    @app.get("/api/v2/configurations/active/current", response_model=Optional[ConfigurationRecord])
     def active_configuration() -> ConfigurationRecord | None:
         return repository.active_configuration()
 
