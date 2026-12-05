@@ -216,6 +216,20 @@ class IngressRunTests(unittest.TestCase):
         self.assertTrue(self.runner.capabilities("bench0", None)["ingress"]["supported"])
 
 
+class IfbSupportTests(unittest.TestCase):
+    def test_modprobe_failure_is_inconclusive_without_the_running_kernel_modules(self):
+        host = SimulatedHost()
+        runner = ScenarioRunner(NetworkAgent(host), Path(tempfile.gettempdir()), Lock(), allow_host=True)
+        missing = CommandResult(False, ["modprobe"], "not found")
+        real_exists, real_is_dir = Path.exists, Path.is_dir
+        for has_modules, expected in ((True, False), (False, None)):
+            with patch.object(Path, "exists", lambda path: False if str(path) == "/sys/module/ifb" else real_exists(path)), \
+                    patch.object(Path, "is_dir", lambda path: has_modules if str(path).startswith("/lib/modules/") else real_is_dir(path)), \
+                    patch("wansim_v2.scenarios.shutil.which", return_value="/usr/sbin/modprobe"), \
+                    patch.object(host, "probe", return_value=missing):
+                self.assertIs(runner._ifb_support()[0], expected, has_modules)
+
+
 class CapabilityApiTests(unittest.TestCase):
     def test_dry_run_capabilities_and_validation(self):
         directory = tempfile.TemporaryDirectory()

@@ -225,7 +225,9 @@ class ScenarioRunner:
         """Comprueba sin modificar el host si el kernel ofrece el módulo IFB."""
         if Path("/sys/module/ifb").exists():
             return True, "Módulo IFB cargado."
-        if shutil.which("modprobe"):
+        # modprobe solo es concluyente si ve los módulos del kernel en ejecución; en un
+        # contenedor o un userland distinto del kernel, un fallo no prueba que falte IFB.
+        if shutil.which("modprobe") and Path("/lib/modules", os.uname().release).is_dir():
             probe = self.agent.runner.probe(["modprobe", "-n", "-q", "ifb"])
             return (True, "Módulo IFB disponible.") if probe.ok else (False, "El kernel no ofrece el módulo IFB.")
         return None, "Se confirmará el soporte IFB al iniciar."
