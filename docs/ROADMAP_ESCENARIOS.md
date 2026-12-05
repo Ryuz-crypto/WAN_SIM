@@ -6,7 +6,7 @@ Cada entrega se valida en una PR antes de integrarla en `main`.
 |---|---|
 | [1](https://github.com/Ryuz-crypto/WAN_SIM/pull/11) | Perfiles por fases, ejecución en ReactUI, historial y recuperación de Netem. |
 | [2](https://github.com/Ryuz-crypto/WAN_SIM/pull/12) | Cliente de medición, RTT ICMP, pérdida, disponibilidad HTTP y exportación JSON/CSV. |
-| 3 | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
+| [3](https://github.com/Ryuz-crypto/WAN_SIM/pull/13) | CLI para ejecutar y evaluar escenarios en integraciones y CI. |
 | 4 | Ancho de banda, pérdida en ráfagas y parámetros por sentido. |
 
 ## Entrega 1. Escenarios por fases
@@ -35,3 +35,18 @@ PYTHONPATH=v2/backend python3 -m wansim_v2.scenario_probe \
 El destino ICMP y el endpoint HTTP(S) deben cruzar el enlace simulado. El plano de control debe estar accesible mediante otra ruta. El colector registra la respuesta inicial HTTP y considera exitosos los códigos `2xx`. Usa la última fase como fase de recuperación, o selecciona otro índice con `--recovery-phase`. Una sonda iniciada y terminada en fases distintas aumenta el contador de muestras sin atribuir. El informe informa cuándo faltan datos para aprobar un criterio.
 
 Abre **Informe** desde la ejecución para revisar los resultados por fase y exportarlos en JSON o CSV. Los criterios son opcionales. La evaluación exige al menos una muestra atribuida por fase para declarar la prueba aprobada o medida. La matriz Linux comprueba que un cliente aislado vea disponibilidad inicial, pérdida total en ambas sondas y recuperación HTTP en las fases esperadas.
+
+## Entrega 3. CLI para CI
+
+Guarda el perfil como JSON con las claves `name`, `interface` y `phases`. Cada fase contiene `name`, `duration_seconds`, `delay_ms`, `jitter_ms` y `loss_percent`. La ejecución importa una copia sin añadir un perfil a la lista de ReactUI.
+
+```bash
+wansim scenario run perfil.json --url https://wansim.lab --apply \
+  --icmp 198.19.20.1 --http https://app.lab/salud --max-recovery-seconds 5
+wansim scenario status ID_EJECUCION --url https://wansim.lab
+wansim scenario cancel ID_EJECUCION --url https://wansim.lab
+```
+
+Configura `WANSIM_API_KEY` como secreto del runner y `WANSIM_URL` si prefieres omitir `--url`. En un runner remoto sin instalador, usa `PYTHONPATH=v2/backend python3 -m wansim_v2.scenario_cli` con los mismos subcomandos. Ejecuta las sondas desde una ubicación que atraviese el enlace de laboratorio. Si omites `--apply`, el agente debe estar en `dry-run` y la ejecución devuelve su estado sin mediciones.
+
+La CLI devuelve `0` si termina y cumple los criterios, `1` si algún umbral falla o faltan datos, y `2` ante errores de configuración, ejecución o restauración, incluidos los errores inesperados del cliente: en ese caso también solicita la cancelación si la ejecución ya había iniciado. Al recibir SIGINT o SIGTERM solicita cancelar la ejecución y espera la confirmación de restauración. La matriz Linux comprueba los códigos de salida de una prueba aprobada y otra fallida, y confirma que la cola anterior se restaura tras cancelar.

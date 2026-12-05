@@ -226,6 +226,16 @@ def get_scenario_run(run_id: UUID) -> dict:
         return scenario_runs.get(run_id)
 
 
+@app.post("/v1/scenario-runs")
+def start_inline_scenario(payload: ScenarioStart) -> dict:
+    """Ejecuta el escenario de CI sin guardar un perfil editable."""
+    with scenario_errors():
+        return scenario_runs.start(
+            None, payload.profile, payload.actor, payload.client_ip,
+            run_id=payload.run_id, expected_mode=payload.expected_mode,
+        )
+
+
 @app.post("/v1/scenario-runs/{profile_id}")
 def start_scenario_run(profile_id: UUID, payload: ScenarioStart) -> dict:
     """Inicia una ejecución con la copia validada del perfil."""

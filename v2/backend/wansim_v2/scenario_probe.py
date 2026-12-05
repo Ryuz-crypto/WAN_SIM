@@ -23,6 +23,13 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class ScenarioHTTPError(RuntimeError):
+    def __init__(self, status: int, message: object):
+        """Conserva el estado HTTP para que la CLI decida si puede reintentar."""
+        super().__init__(f"WAN_SIM HTTP {status} · {message}")
+        self.status = status
+
+
 class ScenarioAPI:
     def __init__(self, base: str, key: str):
         """Guarda las credenciales para solicitudes al plano de control."""
@@ -44,7 +51,7 @@ class ScenarioAPI:
                 message = json.load(error).get("detail", error.reason)
             except ValueError:
                 message = error.reason
-            raise RuntimeError(f"WAN_SIM HTTP {error.code} · {message}") from error
+            raise ScenarioHTTPError(error.code, message) from error
 
 
 def validate_url(url: str) -> str:

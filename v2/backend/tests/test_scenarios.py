@@ -126,6 +126,20 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(ScenarioConflict, "administración"):
             self.start()
 
+    def test_inline_run_requires_the_expected_agent_mode_and_is_idempotent(self):
+        app = create_app(self.root, NetworkAgent(CommandRunner("dry-run")), api_key=KEY)
+        client = TestClient(app, headers={"X-WAN-SIM-API-Key": KEY})
+        payload = {"profile": EXAMPLE, "run_id": str(uuid4()), "expected_mode": "host"}
+        self.assertEqual(client.post("/api/v2/scenario-runs", json=payload).status_code, 423)
+        self.assertEqual(client.get("/api/v2/scenario-runs").json(), [])
+        payload["expected_mode"] = "dry-run"
+        first = client.post("/api/v2/scenario-runs", json=payload)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.json()["id"], payload["run_id"])
+        self.assertEqual(client.post("/api/v2/scenario-runs", json=payload).json()["id"], payload["run_id"])
+        self.assertEqual(client.get("/api/v2/scenarios").json(), [])
+        self.assertEqual(len(client.get("/api/v2/scenario-runs").json()), 1)
+
     def test_api_auth_copy_edit_conflict_and_cancel(self):
         app = create_app(self.root, NetworkAgent(CommandRunner("dry-run")), api_key=KEY)
         client = TestClient(app, headers={"X-WAN-SIM-API-Key": KEY})

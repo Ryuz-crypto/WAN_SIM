@@ -27,7 +27,7 @@ from .repository import ConfigRepository
 from .security import ApiKeyGuard
 from .service import DeploymentService
 from .scenario_reports import CollectorRegistration, ReportConflict, SampleBatch, build_report
-from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioRunner
+from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioRunner, ScenarioRunRequest, ScenarioStart
 from .telegram import TelegramGateway, TelegramService
 
 SESSION_COOKIE = "wansim_session"
@@ -317,6 +317,30 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
             raise
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.post("/api/v2/scenario-runs", status_code=201)
+    def start_inline_scenario(payload: ScenarioRunRequest, request: Request) -> dict:
+        """Ejecuta el perfil enviado por CI y exige que coincida con el modo del agente."""
+        identity = require_role(request, UserRole.OPERATOR)
+        start = ScenarioStart(
+            profile=payload.profile, actor=identity["username"], client_ip=request_client_ip(request),
+            run_id=payload.run_id, expected_mode=payload.expected_mode,
+        )
+        try:
+            with service.scenario_start():
+                if remote:
+                    run = remote.start_inline_scenario(start)
+                else:
+                    run = local_runs.start(
+                        None, start.profile, start.actor, start.client_ip,
+                        run_id=start.run_id, expected_mode=start.expected_mode,
+                    )
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+        audit(request, "scenario.start", run["id"], {"source": "inline", "mode": run["mode"]})
+        return run
 
     @app.post("/api/v2/scenario-runs/{profile_id}", status_code=201)
     def start_scenario_run(profile_id: UUID, request: Request) -> dict:

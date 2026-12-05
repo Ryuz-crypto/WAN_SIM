@@ -1,6 +1,7 @@
 """Comprueba el colector y las métricas a través de interfaces virtuales desechables."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +9,6 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import UUID
 
 from wansim_v2.scenario_probe import ScenarioAPI
 
@@ -50,6 +50,58 @@ def stop_process(process: subprocess.Popen) -> None:
             process.wait(timeout=10)
 
 
+def exercise_cli(client: ScenarioAPI, fixture: Path) -> None:
+    """Verifica los códigos de aprobación, umbral incumplido y cancelación de la CLI."""
+    profile = {
+        "name": "Medición en namespace", "interface": "wsprobe-app",
+        "phases": [
+            {"name": "Normal", "duration_seconds": 4},
+            {"name": "Interrupción", "duration_seconds": 4, "loss_percent": 100},
+            {"name": "Recuperación", "duration_seconds": 4},
+        ],
+    }
+    fixture.write_text(json.dumps(profile))
+    base = ["ip", "netns", "exec", NAMESPACE, sys.executable, "-m", "wansim_v2.scenario_cli"]
+    argv = [*base, "run", str(fixture), "--url", API, "--icmp", "198.19.20.1", "--http", TARGET]
+    env = {**os.environ, "WANSIM_API_KEY": KEY, "NO_PROXY": "198.19.10.1,198.19.20.1"}
+
+    blocked = subprocess.run(argv, env=env, text=True, capture_output=True, timeout=10)
+    assert blocked.returncode == 2, blocked
+    assert not client.request("/scenario-runs"), "La CLI inició una ejecución sin --apply"
+
+    for expected, flags in ((0, ["--max-recovery-seconds", "4"]), (1, ["--min-http-availability-percent", "100"])):
+        result = subprocess.run([*argv, "--apply", *flags], env=env, text=True, capture_output=True, timeout=30)
+        assert result.returncode == expected, (result.stdout, result.stderr)
+        report = json.loads(result.stdout)
+        normal, interrupted, recovery = report["phases"]
+        assert normal["samples"] and normal["http_availability_percent"] == 100, report
+        assert interrupted["loss_percent"] == 100 and interrupted["http_availability_percent"] == 0, report
+        assert recovery["http_availability_percent"] == 100 and report["recovery_status"] == "RECOVERED", report
+        assert report["result"] == ("PASS" if expected == 0 else "FAIL"), report
+
+    profile["name"] = "Cancelar desde CI"
+    profile["phases"][0]["duration_seconds"] = 30
+    fixture.write_text(json.dumps(profile))
+    process = subprocess.Popen([*argv, "--apply"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 10
+        active = None
+        while active is None and time.monotonic() < deadline:
+            active = next((run for run in client.request("/scenario-runs") if run["status"] == "RUNNING"), None)
+            if active is None:
+                time.sleep(0.2)
+        assert active and active["profile"]["name"] == profile["name"]
+        process.terminate()
+        out, err = process.communicate(timeout=15)
+        assert process.returncode == 2, (out, err)
+        status = subprocess.run([*base, "status", active["id"], "--url", API], env=env, check=True, text=True, capture_output=True, timeout=10)
+        assert json.loads(status.stdout)["status"] == "CANCELLED", status.stdout
+        root_qdisc = subprocess.check_output(["tc", "qdisc", "show", "dev", "wsprobe-app"], text=True)
+        assert "qdisc noqueue" in root_qdisc and "netem" not in root_qdisc, root_qdisc
+    finally:
+        stop_process(process)
+
+
 def main() -> None:
     """Simula una interrupción total por fases y confirma el informe del cliente aislado."""
     ip("netns", "add", NAMESPACE)
@@ -84,27 +136,7 @@ def main() -> None:
             ]))
             client = ScenarioAPI(API, KEY)
             wait_for_api(client)
-            config = client.request("/scenarios", "POST", {
-                "name": "Medición en namespace", "interface": "wsprobe-app",
-                "phases": [
-                    {"name": "Normal", "duration_seconds": 4},
-                    {"name": "Interrupción", "duration_seconds": 4, "loss_percent": 100},
-                    {"name": "Recuperación", "duration_seconds": 4},
-                ],
-            })
-            run = client.request(f"/scenario-runs/{config['id']}", "POST")
-            run_id = UUID(run["id"])
-            subprocess.run([
-                "ip", "netns", "exec", NAMESPACE, sys.executable, "-m", "wansim_v2.scenario_probe",
-                "--url", API, "--run-id", str(run_id), "--icmp", "198.19.20.1", "--http", TARGET,
-                "--max-recovery-seconds", "4",
-            ], env={**os.environ, "WANSIM_API_KEY": KEY, "NO_PROXY": "198.19.10.1,198.19.20.1"}, check=True, timeout=25)
-            report = client.request(f"/scenario-runs/{run_id}/report")
-            normal, interrupted, recovery = report["phases"]
-            assert normal["samples"] and normal["http_availability_percent"] == 100, report
-            assert interrupted["loss_percent"] == 100 and interrupted["http_availability_percent"] == 0, report
-            assert recovery["http_availability_percent"] == 100 and report["recovery_status"] == "RECOVERED", report
-            assert report["result"] == "PASS", report
+            exercise_cli(client, root / "scenario.json")
             print("Informe ICMP y HTTP verificado desde el cliente aislado.")
     finally:
         ip("netns", "delete", NAMESPACE)

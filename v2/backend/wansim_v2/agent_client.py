@@ -11,7 +11,7 @@ import httpx
 from .agent_auth import signature
 from uuid import UUID
 
-from .scenarios import ScenarioConflict, ScenarioProfile
+from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioStart
 from .models import CommandAction, TopologyConfig
 from .network import ApplyError, ApplyOutcome, CommandRunner, NetworkAgent
 
@@ -103,6 +103,10 @@ class RemoteNetworkAgent:
         return self._scenario_request("POST", f"/v1/scenario-runs/{profile_id}", {
             "profile": profile.model_dump(), "actor": actor, "client_ip": client_ip,
         })
+
+    def start_inline_scenario(self, payload: ScenarioStart) -> dict:
+        """Envía al agente el perfil de CI y su modo esperado."""
+        return self._scenario_request("POST", "/v1/scenario-runs", payload.model_dump(mode="json"))
 
     def cancel_scenario_run(self, run_id: UUID) -> dict:
         """Pide al agente restaurar la cola que reservó la ejecución."""
