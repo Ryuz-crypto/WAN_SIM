@@ -48,10 +48,10 @@ function incompatibility(phases: ScenarioPhase[], caps?: ScenarioCapabilities): 
 function capabilityText(caps: ScenarioCapabilities): string {
   const state = (value: boolean | null) => value === null ? 'por confirmar' : value ? 'disponible' : 'no disponible'
   return [
-    `Salida ${state(caps.egress.supported)}`,
-    `Entrada (IFB) ${state(caps.ingress.supported)}`,
-    `Caudal ${state(caps.rate)}`,
-    `Ráfagas ${state(caps.burst_loss)}`,
+    `Salida: ${state(caps.egress.supported)}`,
+    `Entrada (IFB): ${state(caps.ingress.supported)}`,
+    `Límite de caudal: ${state(caps.rate)}`,
+    `Pérdida en ráfagas: ${state(caps.burst_loss)}`,
   ].join(' · ')
 }
 
@@ -183,7 +183,8 @@ export function ScenariosPanel({ interfaces, mode, canOperate, onNotice }: Props
         {draft.interface && capabilities[draft.interface] && <p aria-label="Capacidades de la interfaz">
           {capabilityText(capabilities[draft.interface])}
           {capabilities[draft.interface].egress.reason && ` · ${capabilities[draft.interface].egress.reason}`}
-          {capabilities[draft.interface].egress.supported && capabilities[draft.interface].ingress.reason && ` · ${capabilities[draft.interface].ingress.reason}`}
+          {capabilities[draft.interface].egress.supported && capabilities[draft.interface].ingress.reason &&
+            capabilities[draft.interface].ingress.reason !== capabilities[draft.interface].egress.reason && ` · ${capabilities[draft.interface].ingress.reason}`}
         </p>}
         {incompatibility(draft.phases, capabilities[draft.interface]) && <p role="alert">{incompatibility(draft.phases, capabilities[draft.interface])}</p>}
         {draft.phases.map((phase, index) => <fieldset key={index}>
