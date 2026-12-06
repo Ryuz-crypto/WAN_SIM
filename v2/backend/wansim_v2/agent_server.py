@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from .agent_auth import signature
 from .models import CommandAction, TopologyConfig
 from .network import ApplyError, CommandRunner, NetworkAgent
-from .scenarios import ScenarioConflict, ScenarioRunner, ScenarioStart
+from .scenarios import ScenarioCapabilityQuery, ScenarioConflict, ScenarioRunner, ScenarioStart
 
 
 TOKEN = os.getenv("WANSIM_V2_AGENT_TOKEN", "")
@@ -241,6 +241,13 @@ def start_scenario_run(profile_id: UUID, payload: ScenarioStart) -> dict:
     """Inicia una ejecución con la copia validada del perfil."""
     with scenario_errors():
         return scenario_runs.start(profile_id, payload.profile, payload.actor, payload.client_ip)
+
+
+@app.post("/v1/scenario-capabilities")
+def scenario_capabilities(payload: ScenarioCapabilityQuery) -> dict:
+    """Informa qué sentidos y parámetros admite la interfaz antes de iniciar."""
+    with scenario_errors():
+        return scenario_runs.capabilities(payload.interface, payload.client_ip)
 
 
 @app.post("/v1/scenario-runs/{run_id}/cancel")

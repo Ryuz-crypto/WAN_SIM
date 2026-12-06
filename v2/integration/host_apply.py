@@ -132,7 +132,9 @@ def exercise_scenario_restart(agent: NetworkAgent, root: Path) -> dict:
     process = launch()
     try:
         profile = ScenarioProfile(name="Interrupción", interface=interface, phases=[
-            {"name": "Degradación", "duration_seconds": 120, "delay_ms": 200, "loss_percent": 5},
+            # La entrada degradada obliga al agente a crear un IFB que debe retirar tras el reinicio.
+            {"name": "Degradación", "duration_seconds": 120, "delay_ms": 200, "loss_percent": 5,
+             "ingress": {"delay_ms": 50, "rate_kbit": 2000}},
         ])
         try:
             run = client.start_scenario_run(uuid4(), profile, "ci", None)
@@ -140,6 +142,9 @@ def exercise_scenario_restart(agent: NetworkAgent, root: Path) -> dict:
             raise AssertionError(f"No se pudo iniciar con la cola {previous['raw']!r}: {error}") from error
         assert run["status"] == "RUNNING", run
         assert "7a51:" in output("tc", "qdisc", "show", "dev", interface)
+        ifb = run["ingress_resources"]["ifb"]
+        assert "ingress" in output("tc", "qdisc", "show", "dev", interface)
+        assert "7a51:" in output("tc", "qdisc", "show", "dev", ifb)
         try:
             client.apply_netem(interface, 10, 0, 0)
         except ScenarioConflict:
@@ -155,8 +160,11 @@ def exercise_scenario_restart(agent: NetworkAgent, root: Path) -> dict:
         current = agent.netem_status(interface)
         for key in ("delay_ms", "jitter_ms", "loss_percent"):
             assert current[key] == previous[key], (previous, current)
-        assert "7a51:" not in output("tc", "qdisc", "show", "dev", interface)
-        return {"interrupted": True, "baseline_restored": True, "concurrent_netem_blocked": True}
+        qdiscs = output("tc", "qdisc", "show", "dev", interface)
+        assert "7a51:" not in qdiscs and "ingress" not in qdiscs, qdiscs
+        assert subprocess.run(["ip", "link", "show", "dev", ifb], capture_output=True).returncode != 0, f"{ifb} sigue presente"
+        assert restored["ingress_resources"]["released"], restored
+        return {"interrupted": True, "baseline_restored": True, "concurrent_netem_blocked": True, "ifb_removed": True}
     finally:
         if process.poll() is None:
             process.terminate()

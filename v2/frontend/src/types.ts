@@ -81,12 +81,29 @@ export type TlsStatus = {
   expires_at?: string; serial?: string; error?: string
 }
 
-export type ScenarioPhase = {
-  name: string
-  duration_seconds: number
+export type ScenarioImpairment = {
   delay_ms: number
   jitter_ms: number
   loss_percent: number
+  burst_length?: number | null
+  rate_kbit?: number | null
+}
+
+// Los parámetros de primer nivel degradan la salida; `ingress`, la entrada mediante IFB.
+export type ScenarioPhase = ScenarioImpairment & {
+  name: string
+  duration_seconds: number
+  ingress?: ScenarioImpairment | null
+}
+
+export type ScenarioCapability = { supported: boolean | null; reason: string | null }
+export type ScenarioCapabilities = {
+  interface: string
+  mode: 'dry-run' | 'host'
+  egress: ScenarioCapability
+  ingress: ScenarioCapability
+  rate: boolean
+  burst_loss: boolean
 }
 
 export type ScenarioDraft = { name: string; interface: string; phases: ScenarioPhase[] }

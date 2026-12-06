@@ -27,7 +27,7 @@ from .repository import ConfigRepository
 from .security import ApiKeyGuard
 from .service import DeploymentService
 from .scenario_reports import CollectorRegistration, ReportConflict, SampleBatch, build_report
-from .scenarios import ScenarioConflict, ScenarioProfile, ScenarioRunner, ScenarioRunRequest, ScenarioStart
+from .scenarios import ScenarioCapabilityQuery, ScenarioConflict, ScenarioProfile, ScenarioRunner, ScenarioRunRequest, ScenarioStart
 from .telegram import TelegramGateway, TelegramService
 
 SESSION_COOKIE = "wansim_session"
@@ -300,6 +300,23 @@ def create_app(data_dir: Path | None = None, agent: NetworkAgent | None = None, 
         require_role(request, UserRole.VIEWER)
         try:
             return remote.list_scenario_runs() if remote else local_runs.list()
+        except ScenarioConflict:
+            raise
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/api/v2/scenario-capabilities/{interface}")
+    def scenario_capabilities(interface: str, request: Request) -> dict:
+        """Muestra en ReactUI qué parámetros admite la interfaz antes de iniciar."""
+        require_role(request, UserRole.VIEWER)
+        try:
+            query = ScenarioCapabilityQuery(interface=interface, client_ip=request_client_ip(request))
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Nombre de interfaz no válido.") from error
+        try:
+            if remote:
+                return remote.scenario_capabilities(query.interface, query.client_ip)
+            return local_runs.capabilities(query.interface, query.client_ip)
         except ScenarioConflict:
             raise
         except RuntimeError as error:
